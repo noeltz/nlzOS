@@ -36,6 +36,17 @@ requires = ["dux-search"]
 reload = "restart-dsearch-after-filename-only-verification"
 
 [[files]]
+source = "dot_config/systemd/user/dsearch.service.tmpl"
+target = "~/.config/systemd/user/dsearch.service"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["dux-search"]
+reload = "niri-session"
+
+[[files]]
 source = "dot_config/niri/config.kdl"
 target = "~/.config/niri/config.kdl"
 owner = "chezmoi"
