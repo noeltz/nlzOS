@@ -1,0 +1,33 @@
+# Approved first key bindings, confirmed by the project owner on 2026-11-30.
+# This is not the application manifest or a package-resolution result.
+schema_version = 1
+
+[sources.dux-dms]
+operator = "openSUSE Build Service / Dux Labs"
+project = "home:duxlabs-dev:dms"
+base_url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dms/openSUSE_Tumbleweed"
+reference_url = "https://build.opensuse.org/projects/home:duxlabs-dev/signing_keys/download?kind=gpg"
+fingerprint = "0AB84258D6548122BBE6231F4691CFF5A73F311C"
+primary_packages = ["dms"]
+conditional_packages = []
+fallback_packages = []
+
+[sources.dux-repo]
+operator = "openSUSE Build Service / Dux Labs"
+project = "home:duxlabs-dev:dux-repo"
+base_url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dux-repo/openSUSE_Tumbleweed"
+reference_url = "https://build.opensuse.org/projects/home:duxlabs-dev/signing_keys/download?kind=gpg"
+fingerprint = "0AB84258D6548122BBE6231F4691CFF5A73F311C"
+primary_packages = ["dux-greeter", "dux-search"]
+conditional_packages = ["dux-qt-base"]
+fallback_packages = ["niri", "quickshell", "matugen", "xwayland-satellite"]
+
+[sources.brave-origin]
+operator = "Brave Software"
+project = "Brave Origin Release Channel"
+base_url = "https://brave-browser-rpm-release.s3.brave.com/$basearch"
+reference_url = "https://brave.com/signing-keys/"
+fingerprint = "DBF1A116C220B8C7164F98230686B78420038257"
+primary_packages = ["brave-origin"]
+conditional_packages = []
+fallback_packages = []

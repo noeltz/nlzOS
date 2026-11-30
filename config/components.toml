@@ -1,0 +1,58 @@
+# Reviewed initial user configuration and package activation map.
+schema_version = 1
+status = "ready"
+
+[[files]]
+source = "dot_config/environment.d/60-nlzos.conf"
+target = "~/.config/environment.d/60-nlzos.conf"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = []
+reload = "new-session"
+
+[[files]]
+source = "dot_config/dsearch/config.toml.tmpl"
+target = "~/.config/dsearch/config.toml"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["dux-search"]
+reload = "restart-dsearch-after-filename-only-verification"
+
+[[files]]
+source = "dot_config/niri/config.kdl"
+target = "~/.config/niri/config.kdl"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri", "dms", "kitty"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/kitty/kitty.conf"
+target = "~/.config/kitty/kitty.conf"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["kitty", "zsh"]
+reload = "kitty-config-reload"
+
+[[files]]
+source = "dot_zshrc"
+target = "~/.zshrc"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["zsh", "starship"]
+reload = "new-zsh"

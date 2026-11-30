@@ -1,0 +1,99 @@
+# Installable base RPM scope. Open direct artifacts are reported separately;
+# optional applications are deferred when their source is not ready.
+[manifest]
+schema_version = 1
+status = "ready"
+unresolved = []
+
+[profiles.base]
+rpm = [
+  "7zip", "NetworkManager", "ark", "audacious", "bat", "bluez", "btop",
+  "chezmoi", "cups", "curl", "direnv", "dolphin", "duf", "dust", "eza", "flatpak",
+  "fastfetch", "fd", "MozillaFirefox", "fzf", "git", "git-delta", "gnome-keyring",
+  "gpu-screen-recorder", "gpu-screen-recorder-gtk", "greetd", "gwenview",
+  "hyperfine", "jq", "just", "kate", "kcalc", "kitty", "lazygit", "libcpptrace1", "mpv",
+  "neovim", "okular", "pipewire", "plasma6-systemmonitor", "polkit",
+  "procs", "ripgrep", "rsync", "sane-backends", "sdbootutil-snapper", "ShellCheck",
+  "skanlite", "snapper-zypp-plugin", "starship", "system-config-printer", "tealdeer",
+  "unzip", "wget", "wireplumber", "wl-clipboard", "xdg-desktop-portal",
+  "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk", "xdg-desktop-portal-kde6",
+  "yazi", "yq", "zoxide", "zsh",
+]
+
+[profiles.development]
+rpm = ["docker", "zed"]
+
+[profiles.gaming]
+rpm = ["steam"]
+
+[profiles.virtualization]
+rpm = ["libvirt", "virt-manager"]
+
+[packages.dms]
+type = "rpm"
+source_order = ["dux-dms"]
+profiles = ["base"]
+verification = "rpm"
+activation = "session"
+
+[packages.dux-greeter]
+type = "rpm"
+source_order = ["dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "session"
+
+[packages.dux-search]
+type = "rpm"
+source_order = ["dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "session"
+
+[packages.niri]
+type = "rpm"
+source_order = ["tumbleweed", "dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "session"
+
+[packages.quickshell]
+type = "rpm"
+source_order = ["tumbleweed", "dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "dependency"
+
+[packages.matugen]
+type = "rpm"
+source_order = ["tumbleweed", "dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "dependency"
+
+[packages.xwayland-satellite]
+type = "rpm"
+source_order = ["tumbleweed", "dux-repo"]
+profiles = ["base"]
+verification = "rpm"
+activation = "dependency"
+required = false
+
+[packages.brave-origin]
+type = "rpm"
+source_order = ["brave-origin"]
+profiles = ["base"]
+verification = "rpm"
+activation = "none"
+required = false
+
+# Provisional official release-feed pin. Not installable until the documented
+# artifact and independent-attestation checks are complete.
+[artifacts.pass-cli]
+version = "2.7.1"
+architecture = "x86_64"
+profiles = ["base"]
+url = "https://proton.me/download/pass-cli/2.7.1/pass-cli-linux-x86_64"
+sha256 = "3e9520fe79ab4698e03905c8bf0fff4889b3028975e832a5f801a9c82008b612"
+verification = "sha256"
+attestation_status = "unverified"

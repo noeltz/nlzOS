@@ -1,0 +1,5 @@
+# Bind the local, clean chezmoi source commit used by this installer revision.
+schema_version = 1
+status = "ready"
+repository = "https://github.com/noeltz/dotfiles.git"
+revision = "cdd84c1fad95d90383cabba10b973f0518a3fdb6"
