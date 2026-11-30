@@ -1,5 +1,5 @@
-# Installable base RPM scope. Open direct artifacts are reported separately;
-# optional applications are deferred when their source is not ready.
+# Installable base RPM scope. Optional applications are deferred when their
+# source is not ready. Personal user tools are managed from dotfiles.
 [manifest]
 schema_version = 1
 status = "ready"
@@ -87,13 +87,5 @@ verification = "rpm"
 activation = "none"
 required = false
 
-# Provisional official release-feed pin. Not installable until the documented
-# artifact and independent-attestation checks are complete.
-[artifacts.pass-cli]
-version = "2.7.1"
-architecture = "x86_64"
-profiles = ["base"]
-url = "https://proton.me/download/pass-cli/2.7.1/pass-cli-linux-x86_64"
-sha256 = "3e9520fe79ab4698e03905c8bf0fff4889b3028975e832a5f801a9c82008b612"
-verification = "sha256"
-attestation_status = "unverified"
+# Keep the schema's artifact table available for future reviewed artifacts.
+[artifacts]

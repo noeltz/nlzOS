@@ -2,4 +2,4 @@
 schema_version = 1
 status = "ready"
 repository = "https://github.com/noeltz/dotfiles.git"
-revision = "cdd84c1fad95d90383cabba10b973f0518a3fdb6"
+revision = "d476acebff07621155bcf8172353c3b9adc662b6"

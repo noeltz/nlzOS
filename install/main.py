@@ -200,7 +200,7 @@ def main(argv: list[str] | None = None) -> int:
         for message in result.messages:
             print(message)
         if result.exit_code == 7:
-            print("Base RPM installation finished; the direct Proton Pass artifact remains pending.")
+            print("Base RPM installation finished with outstanding items shown above.")
         elif result.exit_code == 0:
             print("Base RPM package set is installed and verified.")
         if not full_install or result.exit_code not in (0, 7):

@@ -2,7 +2,7 @@
 
 **Stand vom 30. November 2026 · Bezugsfassung des Entwicklungsauftrags 1.60**
 
-Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den aktuellen Umfang. AP-01 und die Hostnachweise für AP-02 sind abgeschlossen; die AP-03-Paketrecherche ist in Arbeit. Der Projektinhaber stellt den minimal installierten Laptop bereit und startet Codex dort lokal. Codex entwickelt auf dem Laptop und kann später bei Bedarf eine VM für die Weiterentwicklung einrichten. Das separate Convertible ist für die spätere Alltagsnutzung vorgesehen.
+Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den Umfang. **Erster realer Installerlauf abgeschlossen:** Base-RPMs und ONLYOFFICE installiert, Dotfiles angewendet, DMS an Niri gebunden und greetd konfiguriert und aktiviert. Der Projektinhaber hat den sofortigen Greeter-Start abgelehnt; die grafische Sitzung wurde daher noch nicht praktisch geprüft.
 
 ## Geltende Entscheidungen
 
@@ -21,12 +21,12 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 |---|---|
 | Umgebung | Der bisherige Arbeitsbereich war ein Spezifikationsarbeitsbereich ohne Tumbleweed-Zielinstallation. Ein früher isolierter Bash-Versuch auf Debian belegte den vorgesehenen Python-/`tomllib`-Fehlerpfad. |
 | NET-ISO | Das in INST-01 bezeichnete versionierte Medium war mit SHA-256 und Signatur öffentlich gelistet. Der praktische Einsatz bleibt bis zu einer gegebenenfalls eingerichteten VM offen. |
-| Paketquellen | Die Dux-Tumbleweed-OBS-Quellen und ihr erster Fingerabdruck wurden am Laptop nachgewiesen und bestätigt. Die vier Profile lösten in nativen Tumbleweed-Zypper-Dry-Runs auf; `steam`, `zed`, `docker`, `libvirt` und `virt-manager` kamen aus Main Repository (OSS). Die Einzelauflösung der Dux-Integration und Abhängigkeiten steht noch aus. Brave-Datei, Schlüssel und Metadatensignatur wurden am Laptop geprüft; der Projektinhaber bestätigte den Signaturfingerabdruck. Brave steht mit ausschließlich `brave-origin` im Quellenmanifest, noch ohne System-Repo oder Schlüsselinstallation. |
-| DMS-Betrieb | Paketierte Units, Niri-Sitzungsbindung, DMS-Drop-ins, der feste Greeter und Zypper-Wartung sind spezifiziert. Der wirkliche Paketinhalt und der Sitzungsstart bleiben auf Tumbleweed zu prüfen. |
+| Paketquellen | Zypper installierte 561 neue RPMs (1,55 GiB, keine Entfernungen) aus den aktivierten Tumbleweed- und bestätigten Dux-Quellen. DMS 2.1.2, Dux Greeter 2.1.2, Dux Search 2.1.1, Niri 26.04, Quickshell 0.3.2 und Matugen 4.2.0 sind installiert. ONLYOFFICE ist als Flathub-Flatpak installiert. |
+| DMS-Betrieb | Die DMS-Unit ist an Niri gebunden. greetd ist konfiguriert und aktiviert, aber auf Wunsch des Projektinhabers noch nicht gestartet. Dux Search ist installiert, jedoch bis zur Prüfung seiner Dateinamenindizierung nicht an Niri gebunden. |
 | Qt und Zed | DMS dokumentiert qtengine zur Übernahme der Palette in Qt-Anwendungen. Ein bereits freigegebener vorgefertigter Bezug für qtengine war in der Recherche nicht belegt. Für Zed ist eine vorhandene Matugen-JSON-Vorlage dokumentiert. Die konkrete DMS-Paketversion und die Live-Wirkung wurden bisher nicht praktisch geprüft. |
-| Proton Pass CLI | Die offizielle Versionsliste führt am 30. November 2026 Version 2.7.1 und den Linux-x86-64-Hash `3e9520fe79ab4698e03905c8bf0fff4889b3028975e832a5f801a9c82008b612`. Der vorläufige Pin steht im Entwurf des zentralen Manifests. Binärdownload und Hashabgleich, Prüfung weiterer Herkunftsnachweise sowie sicherer Austausch und Wiederanlauf sind offen. |
+| Proton Pass CLI | Optionales persönliches Werkzeug. Nicht Teil des nlzOS-Basisumfangs; die Installation erfolgt auf ausdrücklichen Aufruf mit dem Proton-Installationsskript aus dem chezmoi-Dotfiles-Repository nach `~/.local/bin`. |
 
-## Nächste Schritte
+## Historische Vorarbeiten vor dem ersten Installerlauf
 
 - Den Installer und seine isolierten Prüfungen entwickeln; den ersten realen Lauf startet der Projektinhaber.
 - Die drei lokalen GitHub-Arbeitskopien und die vorhandene Noreply-Identität sind festgestellt. Zur Veröffentlichung richtet der Projektinhaber Pages aus `gh-pages` und `/(root)` ein. Das Paket-Repository und ein eigener OBS-Namensraum werden erst bei Paketbedarf für eigene Rezepte genutzt.
@@ -45,3 +45,11 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 - Kitty startet per portablem Quellstand Zsh und bindet die von DMS erzeugten Theme-Dateien ein; ein erster Zsh-Start nutzt Completion und Starship. Vorschläge und Syntaxhervorhebung benötigen noch geprüfte Paketquellen. `--module user-config` ist mit dem Dotfile-Erstlauf verbunden: Er prüft den gebundenen sauberen Checkout, rendert paketabhängig ausgewählte Dateien, sichert Konflikte, wendet sie per chezmoi an und verifiziert den Zielzustand. Ein gesperrtes Journal hält die Bootstrap-ID für Wiederholungen fest. Der Ablauf wurde nur in temporären Testverzeichnissen ausgeführt. Das Paketmodul kann den Pflichtstand noch nicht bestätigen, das Komponentenmanifest ist Entwurf und eine Dotfile-Revision ist noch nicht gebunden; der echte Modulaufruf stoppt daher vor Änderungen. Eine abweichende `XDG_CONFIG_HOME` wird bis zur implementierten Zielzuordnung mit Diagnose gestoppt.
 
 [Hersteller-Installation für openSUSE](https://duxlabs.dev/docs/dms/installation?distro=opensuse#opensuse--derivatives) · [DMS-Betrieb](https://duxlabs.dev/docs/dms/managing) · [Dux-Repo für openSUSE](https://duxlabs.dev/docs/repo/#opensuse) · [Dux Installer](https://duxlabs.dev/docs/duxinstall)
+
+## Aktuelle nächste Schritte
+
+- Beim selbst gewählten Start greetd mit dem Desktopkonto anmelden und Niri/DMS prüfen.
+- Die feste dunkle Greeter-Palette gemäß SEC-03 ergänzen.
+- Dux Search erst nach Laufzeitprüfung der Dateinamenindizierung aktivieren.
+- Proton Pass CLI ist optional und wird bei Bedarf mit `~/.local/bin/install-proton-pass-cli` installiert; Brave Origin bleibt optional.
+- Der Dotfiles-Commit `d476ace` ist lokal gebunden, aber nicht veröffentlicht. GitHub-Pushes bleiben beim Projektinhaber.
