@@ -27,7 +27,7 @@ class UserConfigError(RuntimeError):
 
 def prepare_dotfiles_source(repository: str, revision: str, destination: Path,
                             project_root: Path) -> Path:
-    """Use the adjacent reviewed checkout or fetch the exact pinned commit."""
+    """Use the adjacent reviewed checkout or safely advance the managed checkout."""
     local = project_root.parent / "dotfiles"
     for candidate in (local, destination):
         if candidate.is_dir():
@@ -36,8 +36,31 @@ def prepare_dotfiles_source(repository: str, revision: str, destination: Path,
                 return candidate
             except BackupError:
                 if candidate == destination:
-                    raise UserConfigError(
-                        f"The existing chezmoi checkout is not the clean bound revision: {candidate}.")
+                    git = shutil.which("git")
+                    if not git:
+                        raise UserConfigError("Git is required to update the bound dotfiles revision.")
+                    def run(*args, timeout=15):
+                        return subprocess.run((git, "-C", str(candidate), *args),
+                                              capture_output=True, text=True,
+                                              timeout=timeout, check=False)
+                    origin = run("remote", "get-url", "origin")
+                    status = run("status", "--porcelain=v1", "--untracked-files=all")
+                    if (origin.returncode != 0 or origin.stdout.strip() != repository or
+                            status.returncode != 0 or status.stdout):
+                        raise UserConfigError(
+                            f"The existing chezmoi checkout is not clean or does not match {repository}: {candidate}.")
+                    print(f"Updating managed dotfiles source to {revision[:12]}…", flush=True)
+                    fetched = run("fetch", "--no-tags", "origin", revision, timeout=120)
+                    if fetched.returncode != 0:
+                        raise UserConfigError(fetched.stderr.strip() or "Could not fetch the pinned dotfiles revision.")
+                    checked_out = run("checkout", "--detach", revision)
+                    if checked_out.returncode != 0:
+                        raise UserConfigError(checked_out.stderr.strip() or "Could not select the pinned dotfiles revision.")
+                    try:
+                        verify_dotfiles_checkout(candidate, revision)
+                    except BackupError as exc:
+                        raise UserConfigError(str(exc)) from exc
+                    return candidate
     if destination.exists():
         raise UserConfigError(f"Refusing to replace existing chezmoi data: {destination}.")
     git = shutil.which("git")
