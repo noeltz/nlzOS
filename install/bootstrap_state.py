@@ -81,7 +81,7 @@ def _read_state(path: Path) -> dict:
 
 @contextmanager
 def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[str]):
-    """Open a single first-run journal; pending retries retain their backup ID."""
+    """Open a revision journal; retries retain their backup ID, newer commits get a fresh one."""
     if (not state_dir.is_absolute() or not isinstance(user, str) or not user or
             not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision) or
             not isinstance(profiles, set) or any(not isinstance(p, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in profiles)):
@@ -104,6 +104,10 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[st
                 raise BootstrapStateError("Dotfile bootstrap state belongs to another user.")
             if record["status"] == "pending" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
                 raise BootstrapStateError("Resume the pending bootstrap with its original revision and profiles.")
+            if record["status"] == "complete" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
+                record = {"version": 1, "bootstrap_id": uuid.uuid4().hex, "user": user,
+                          "revision": revision, "profiles": sorted(profiles), "status": "pending"}
+                _write_state(path, record)
         else:
             record = {"version": 1, "bootstrap_id": uuid.uuid4().hex, "user": user,
                       "revision": revision, "profiles": sorted(profiles), "status": "pending"}

@@ -87,9 +87,9 @@ def _configure_session() -> str:
     if len(units) != 1 or not units[0].is_file():
         raise SessionLinkError("Could not find one packaged DMS user service unit.")
     home, config_home, _state_home, _data_home = _user_paths()
-    plan = plan_session_links(config_home, units[0].parent, search_filename_only=False)
+    plan = plan_session_links(config_home, units[0].parent, search_filename_only=True)
     apply_session_links(plan)
-    return "Niri session is bound to the packaged DMS service; Dux Search remains disabled pending its indexing check."
+    return "Niri session is bound to the packaged DMS and Dux Search services."
 
 
 def _finish_desktop(project_root: Path, *, terminal: bool) -> int:

@@ -2,7 +2,7 @@
 
 **Stand vom 30. November 2026 · Bezugsfassung des Entwicklungsauftrags 1.60**
 
-Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den Umfang. **Erster realer Installerlauf abgeschlossen:** Base-RPMs und ONLYOFFICE installiert, Dotfiles angewendet, DMS an Niri gebunden und greetd konfiguriert und aktiviert. Der Projektinhaber hat den sofortigen Greeter-Start abgelehnt; die grafische Sitzung wurde daher noch nicht praktisch geprüft.
+Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den Umfang. **Erster realer Installerlauf und grafischer Start abgeschlossen:** Base-RPMs und ONLYOFFICE installiert, Dotfiles angewendet, DMS an Niri gebunden und greetd konfiguriert und aktiviert. Der Projektinhaber bestätigte den dunklen Greeter, die Anmeldung in Niri, die gestartete DMS-Shell und funktionierende Dux Search.
 
 ## Geltende Entscheidungen
 
@@ -22,7 +22,7 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 | Umgebung | Der bisherige Arbeitsbereich war ein Spezifikationsarbeitsbereich ohne Tumbleweed-Zielinstallation. Ein früher isolierter Bash-Versuch auf Debian belegte den vorgesehenen Python-/`tomllib`-Fehlerpfad. |
 | NET-ISO | Das in INST-01 bezeichnete versionierte Medium war mit SHA-256 und Signatur öffentlich gelistet. Der praktische Einsatz bleibt bis zu einer gegebenenfalls eingerichteten VM offen. |
 | Paketquellen | Zypper installierte 561 neue RPMs (1,55 GiB, keine Entfernungen) aus den aktivierten Tumbleweed- und bestätigten Dux-Quellen. DMS 2.1.2, Dux Greeter 2.1.2, Dux Search 2.1.1, Niri 26.04, Quickshell 0.3.2 und Matugen 4.2.0 sind installiert. ONLYOFFICE ist als Flathub-Flatpak installiert. |
-| DMS-Betrieb | Die DMS-Unit ist an Niri gebunden. greetd ist konfiguriert und aktiviert, aber auf Wunsch des Projektinhabers noch nicht gestartet. Dux Search ist installiert, jedoch bis zur Prüfung seiner Dateinamenindizierung nicht an Niri gebunden. |
+| DMS-Betrieb | Die DMS-Unit ist an Niri gebunden. greetd, Anmeldung, Niri, dunkler Greeter und DMS-Shell wurden praktisch bestätigt. Dux Search funktioniert laut Projektinhaber. Die DMS-Warnungen zu Power-Profiles-API, Drucker-Polkit-Helfer, cava und `XDG_MENU_PREFIX` werden mit Tumbleweed-Paketen bzw. Niri-Umgebungskonfiguration behoben. |
 | Qt und Zed | DMS dokumentiert qtengine zur Übernahme der Palette in Qt-Anwendungen. Ein bereits freigegebener vorgefertigter Bezug für qtengine war in der Recherche nicht belegt. Für Zed ist eine vorhandene Matugen-JSON-Vorlage dokumentiert. Die konkrete DMS-Paketversion und die Live-Wirkung wurden bisher nicht praktisch geprüft. |
 | Proton Pass CLI | Optionales persönliches Werkzeug. Nicht Teil des nlzOS-Basisumfangs; die Installation erfolgt auf ausdrücklichen Aufruf mit dem Proton-Installationsskript aus dem chezmoi-Dotfiles-Repository nach `~/.local/bin`. |
 
@@ -48,8 +48,8 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 
 ## Aktuelle nächste Schritte
 
-- Beim selbst gewählten Start greetd mit dem Desktopkonto anmelden und Niri/DMS prüfen.
-- Die feste dunkle Greeter-Palette gemäß SEC-03 ergänzen.
-- Dux Search erst nach Laufzeitprüfung der Dateinamenindizierung aktivieren.
+- Die drei fehlenden DMS-Integrationen installieren: `power-profiles-daemon` für DMS-Energieprofile, `cups-pk-helper` für Druckerverwaltung und `cava` für den Visualizer. TuneD ist auf dem Host installiert, aber deaktiviert; der Paketplan muss den Solverbefund bei der Kombination mit `power-profiles-daemon` sichtbar machen.
+- `XDG_MENU_PREFIX=plasma-` über Niris Sitzungsumgebung übernehmen; danach die aktualisierte chezmoi-Datei anwenden und DMS-Systemcheck erneut prüfen.
+- Die bestätigte dunkle Greeter-Palette und Dux Search als bestanden im Abschlussnachweis führen.
 - Proton Pass CLI ist optional und wird bei Bedarf mit `~/.local/bin/install-proton-pass-cli` installiert; Brave Origin bleibt optional.
-- Der Dotfiles-Commit `d476ace` ist lokal gebunden, aber nicht veröffentlicht. GitHub-Pushes bleiben beim Projektinhaber.
+- dotfiles-Commit `d476ace` und nlzOS-Commit `5c240e4` sind veröffentlicht; die aktuellen Integrationsänderungen benötigen noch neue Commits.
