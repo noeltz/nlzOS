@@ -2,7 +2,7 @@
 
 ## Stable Dux OBS repositories
 
-The machine-readable bindings and explicit package assignments are in `packages/sources.toml`. The project owner confirmed the first binding of the shared signing-key fingerprint below on 2026-11-30. This confirmation applies to the two Dux OBS projects already identified in E-10 and to their package assignments under SRC-05. It does not add repositories or approve other sources or packages.
+The machine-readable repository URLs and explicit package assignments are in `packages/sources.toml`. The project owner confirmed the initial Dux key binding on 2026-11-30. That historical confirmation documents the source decision; normal installation delegates current metadata and RPM signatures to Zypper and does not pin a key fingerprint in the runtime manifest.
 
 | Item | Evidence |
 |---|---|
@@ -19,10 +19,12 @@ The machine-readable bindings and explicit package assignments are in `packages/
 
 On 2026-11-30, the owner ran `scripts/ap-01-source-evidence.sh` on the Tumbleweed 20261127 x86-64 development laptop. Both repository-published key fingerprints matched the separately downloaded OBS reference. The detached signature of each `repomd.xml` verified with its downloaded repository key in a temporary GnuPG home. GnuPG did not independently assign owner trust; the OBS HTTPS reference and owner's explicit binding provide the documented trust decision. An initial attempted OBS API reference returned HTTP 404 and was replaced by the OBS signing-key download; it was not used as evidence.
 
-**Still open:** Target-system package and dependency resolution, vendor and architecture checks, and verification of signatures during the actual transaction. No source was added, system key imported, or package installed by these checks. Future first bindings, source changes, expanded package assignments and key changes require the relevant decision under SRC-02 and section 15a.10.
+**Routine installation policy:** these historical checks record how the owner initially approved the Dux binding. The installer now delegates routine metadata and RPM signature checks to Zypper. Adding an approved repository requires the visible native Zypper key prompt; signature failures are not bypassed and new keys are not auto-imported. The exact URL, alias, and package assignments remain allowlisted. Package/dependency resolution, vendor/architecture checks and a real interactive transaction remain separate checks.
 
 ## Brave Origin repository — confirmed first binding
 
 The owner ran `scripts/ap-03-brave-source-evidence.sh` on the Tumbleweed laptop on 2026-11-30. The downloaded `brave-browser.repo` matched the expected `brave-browser` repository ID, official HTTPS base URL, `gpgcheck=1`, and the `brave-core.asc` key URL. The fetched key file contained exactly the three Release-channel primary fingerprints published on Brave's signing-key page. The detached signature for the current x86-64 `repomd.xml` verified in a temporary GnuPG home with `DBF1A116C220B8C7164F98230686B78420038257` (`brave-linux-release@brave.com`), one of those published keys.
 
-**Confirmed binding:** the project owner explicitly approved operator Brave Software, base URL `https://brave-browser-rpm-release.s3.brave.com/$basearch`, metadata signer fingerprint `DBF1A116C220B8C7164F98230686B78420038257`, and the `brave-origin` package assignment only on 2026-11-30. It is recorded in `packages/sources.toml`. The evidence run and approval did not add a system repository, import a system key, or install a package. Brave RPM resolution and package-signature verification remain open.
+**Confirmed binding:** the project owner explicitly approved operator Brave Software, base URL `https://brave-browser-rpm-release.s3.brave.com/$basearch`, metadata signer fingerprint `DBF1A116C220B8C7164F98230686B78420038257`, and the `brave-origin` package assignment only on 2026-11-30. It is recorded in `packages/sources.toml`. These are historical first-binding facts; routine metadata and RPM signature checks use Zypper's native GPG enforcement and visible key prompt. Brave remains optional. Brave RPM resolution and a real package-signature path remain open.
+
+The profile package list assigns `brave-origin` to the approved Brave repository in the shared Base profile. Transitive packages such as the historically observed `brave-keyring` are not listed separately; Zypper's plan and GPG prompt show the actual package set and origins. There is no auto-import or per-install package condition.

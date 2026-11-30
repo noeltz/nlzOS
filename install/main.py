@@ -18,8 +18,8 @@ from network import collect_network
 from privilege import PrivilegeSession, with_privileged_fallback
 from baseline import BaselineEvidence, evaluate_baseline, snapshot_integration
 from package_inventory import query_rpm
-from package_manifest import inspect_manifest
-from package_plan import reconcile_package_set
+from package_manifest import inspect_manifest, selected_packages
+from package_plan import PlanError, plan_packages
 from components import load_component_manifest
 from dotfile_binding import load_dotfile_binding
 from user_config import UserConfigError, run_user_config
@@ -46,18 +46,21 @@ def _user_paths():
 
 
 def _required_base_installed(manifest) -> tuple[bool, list[str]]:
-    names = set(manifest.profiles["base"])
-    names.update(item.name for item in manifest.packages
-                 if item.required and "base" in item.profiles)
-    missing = sorted(name for name in names if query_rpm(name, run_read_only).state != "installed")
+    plan = plan_packages(manifest, set(), lambda name: query_rpm(name, run_read_only))
+    missing = sorted((*plan.missing, *plan.unknown))
     return not missing, missing
 
 
-def _configure_user(project_root: Path, config) -> str:
+def _selected_external_sources(manifest, profiles: set[str]) -> set[str]:
+    """Return repository aliases named by the selected profile lists."""
+    return {source for _name, source in selected_packages(manifest, profiles)
+            if source != "tumbleweed"}
+
+
+def _configure_user(project_root: Path, config, *, include_personal_tools: bool = False) -> str:
     sources = load_sources(project_root / "packages/sources.toml")
     packages = inspect_manifest(project_root / "packages/manifest.toml", sources)
-    names = {name for values in packages.profiles.values() for name in values}
-    names.update(item.name for item in packages.packages)
+    names = {name for name, _source in selected_packages(packages, set(packages.profiles))}
     components = load_component_manifest(project_root / "config/components.toml", names,
                                          set(packages.profiles))
     binding = load_dotfile_binding(project_root / "config/dotfiles.toml")
@@ -72,6 +75,7 @@ def _configure_user(project_root: Path, config) -> str:
         state_home=state_home, source=source, binding=binding,
         components=components, profiles={"base"},
         query=lambda name: query_rpm(name, run_read_only), packages_verified=True,
+        include_personal_tools=include_personal_tools,
     )
 
 
@@ -125,7 +129,13 @@ def main(argv: list[str] | None = None) -> int:
     )
     parser.add_argument("--config", type=Path, help="path to installer TOML configuration")
     parser.add_argument("--module", choices=MODULES, help="rerun one installer module")
+    parser.epilog = "Package targets are declared in packages/manifest.toml; every listed profile package is requested."
+    parser.add_argument("--include-personal-tools", action="store_true",
+                        help="include opt-in personal dotfiles (only with --module user-config)")
     args = parser.parse_args(argv)
+    if args.include_personal_tools and args.module != "user-config":
+        print("--include-personal-tools is valid only with --module user-config.", file=sys.stderr)
+        return 2
     try:
         config = load_config(args.config, real_uid=os.getuid())
     except ConfigError as exc:
@@ -134,7 +144,7 @@ def main(argv: list[str] | None = None) -> int:
 
     if args.module == "user-config":
         try:
-            print(f"User configuration: {_configure_user(Path(__file__).resolve().parent.parent, config)}")
+            print(f"User configuration: {_configure_user(Path(__file__).resolve().parent.parent, config, include_personal_tools=args.include_personal_tools)}")
         except (OSError, ValueError, KeyError, UserConfigError) as exc:
             print(f"User configuration unavailable: {exc}", file=sys.stderr)
             return 3
@@ -171,15 +181,14 @@ def main(argv: list[str] | None = None) -> int:
             return 3
         try:
             records = parse_repository_table(listing.stdout)
-            required_sources = {source for item in manifest.packages
-                                if item.required and "base" in item.profiles
-                                for source in item.source_order if source != "tumbleweed"}
+            profiles = {"base"}
+            required_sources = _selected_external_sources(manifest, profiles)
             selected_sources = tuple(source for source in sources if source.name in required_sources)
-            # These repository identities and key bindings were confirmed during
-            # source review. Zypper still enforces signed metadata and GPG checks,
-            # including its native key prompt when a source is first added.
+            # Repository URLs and package assignments are allowlisted. Zypper
+            # enforces signed metadata and GPG checks, including its native key
+            # prompt when a source is first added.
             outcomes = reconcile_repositories(
-                selected_sources, required_sources, terminal=True,
+                selected_sources, terminal=True,
                 zypper=zypper, sudo=sudo,
             )
             for outcome in outcomes:
@@ -199,7 +208,7 @@ def main(argv: list[str] | None = None) -> int:
         print("Resolving the reviewed Base RPM transaction; Zypper will show the package plan when ready…",
               flush=True)
         result = run_package_module(
-            manifest, sources, {"base"}, {}, records, ready,
+            manifest, sources, profiles, records, ready,
             lambda name: query_rpm(name, run_read_only), terminal=True,
             run=subprocess.run, zypper=zypper, sudo=sudo,
         )
@@ -317,7 +326,8 @@ def main(argv: list[str] | None = None) -> int:
         reachable = all(network.source_reachability.get(name) is True for name in required_sources)
         checks_ok = (not issues and ancestry is True and basic.container is False and
                      authorization is True and network.networkmanager_active is True and
-                     reachable and shutil.which("zypper") is not None and shutil.which("rpm") is not None)
+                     reachable and
+                     shutil.which("zypper") is not None and shutil.which("rpm") is not None)
         if checks_ok:
             print("  Required baseline, network and installer prerequisites: ready")
         else:

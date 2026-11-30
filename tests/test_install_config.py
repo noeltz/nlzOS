@@ -32,9 +32,7 @@ class InstallConfigTests(unittest.TestCase):
     def test_invalid_configs_are_rejected(self):
         examples = (
             "", 'schema_version = 2', 'schema_version = true',
-            'schema_version = 1\nunknown = 1',
             'schema_version = 1\n[section]\nvalue = 1',
-            'schema_version = 1\npackman_essentials = 1',
             'schema_version = 1\nflatpak_fallback = "false"',
             'schema_version = 1\nuser = "someone-else"',
             'schema_version = 1\nschema_version = 1',

@@ -121,14 +121,14 @@ def preview_transaction(
     requests: tuple[PackageRequest, ...],
     approved_repositories: set[str],
     official_repositories: set[str],
-    package_assignments: dict[str, set[str]],
     *,
+    dependency_repositories: set[str] | None = None,
     repository_aliases: dict[str, str] | None = None,
     run: Callable = subprocess.run,
     zypper: str | None = None,
     sudo: str | None = None,
 ) -> TransactionPlan:
-    """Resolve once and reject unassigned dependencies or unsafe changes."""
+    """Resolve listed packages; dependencies may use official or selected repos."""
     validate_requests(requests, approved_repositories, official_repositories)
     zypper_path = zypper or shutil.which("zypper")
     sudo_path = sudo or shutil.which("sudo")
@@ -142,6 +142,9 @@ def preview_transaction(
         raise TransactionError(detail)
     rpms, blocked = _planned_rpms(result.stdout, repository_aliases or {})
     expected = {item.name: item.repository for item in requests}
+    allowed_dependency_repositories = set(dependency_repositories or ())
+    allowed_dependency_repositories.update(item.repository for item in requests
+                                           if item.repository is not None)
     seen = set()
     for rpm in rpms:
         seen.add(rpm.name)
@@ -157,9 +160,10 @@ def preview_transaction(
             elif rpm.repository != expected_repository:
                 blocked.append(f"Requested package came from an unexpected source: {rpm.name} ({rpm.repository}).")
         elif rpm.repository not in official_repositories:
-            allowed = package_assignments.get(rpm.name, set())
-            if rpm.repository not in allowed:
-                blocked.append(f"Dependency source is not assigned: {rpm.name} ({rpm.repository}).")
+            if rpm.repository not in allowed_dependency_repositories:
+                blocked.append(f"Dependency repository is not used by the selected package lists: {rpm.name} ({rpm.repository}).")
+            if rpm.name in _EXCLUDED:
+                blocked.append(f"Excluded dependency selected: {rpm.name}.")
     missing = set(expected) - seen
     for name in sorted(missing):
         blocked.append(f"Requested RPM is absent from Zypper's install plan: {name}.")

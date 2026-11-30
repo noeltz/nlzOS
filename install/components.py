@@ -18,6 +18,7 @@ class ComponentFile:
     profile: str
     requires: tuple[str, ...]
     reload: str
+    activation: str = "base"
 
 
 @dataclass(frozen=True)
@@ -48,7 +49,9 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
     files = []
     targets, sources = set(), set()
     for entry in data["files"]:
-        if not isinstance(entry, dict) or set(entry) != {"source", "target", "owner", "scope", "mode", "runtime_owner", "profile", "requires", "reload"}:
+        required_fields = {"source", "target", "owner", "scope", "mode", "runtime_owner", "profile", "requires", "reload"}
+        if (not isinstance(entry, dict) or not required_fields.issubset(entry) or
+                set(entry) - required_fields - {"activation"}):
             raise ComponentError("Invalid component file entry.")
         source, target, profile = entry["source"], entry["target"], entry["profile"]
         if not _relative_path(source) or not isinstance(target, str) or not target.startswith("~/") or not _relative_path(target[2:]):
@@ -65,13 +68,17 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
         reload = entry["reload"]
         if not isinstance(reload, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", reload):
             raise ComponentError(f"Invalid component reload action: {target}.")
+        activation = entry.get("activation", "base")
+        if activation not in ("base", "personal"):
+            raise ComponentError(f"Invalid component activation: {target}.")
         sources.add(source)
         targets.add(target)
-        files.append(ComponentFile(source, target, profile, tuple(requires), reload))
+        files.append(ComponentFile(source, target, profile, tuple(requires), reload, activation))
     return ComponentManifest(data["status"], tuple(files), frozenset(profiles))
 
 
-def select_component_targets(manifest: ComponentManifest, profiles: set[str], query: Callable) -> tuple[Path, ...]:
+def select_component_targets(manifest: ComponentManifest, profiles: set[str], query: Callable,
+                             *, include_personal_tools: bool = False) -> tuple[Path, ...]:
     """Select complete user targets only after their package prerequisites exist."""
     if manifest.status != "ready":
         raise ComponentError("Component manifest is incomplete; dotfile application is blocked.")
@@ -81,6 +88,8 @@ def select_component_targets(manifest: ComponentManifest, profiles: set[str], qu
     states = {}
     for item in manifest.files:
         if item.profile not in profiles | {"base"}:
+            continue
+        if item.activation == "personal" and not include_personal_tools:
             continue
         for name in item.requires:
             if name not in states:

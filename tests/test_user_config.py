@@ -42,6 +42,17 @@ class UserConfigTests(unittest.TestCase):
             with self.assertRaisesRegex(UserConfigError, "subsequent"):
                 run_user_config(**kwargs)
 
+    def test_personal_tool_opt_in_is_forwarded_to_bootstrap(self):
+        kwargs = dict(user="owner", home=Path("/home/owner"), config_home=Path("/home/owner/.config"),
+                      state_home=Path("/home/owner/.local/state"), source=Path("/home/owner/.local/share/chezmoi"),
+                      binding=DotfileBinding("https://github.com/noeltz/dotfiles.git", "a" * 40, "ready"),
+                      components=ComponentManifest("ready", (), frozenset({"base"})), profiles={"base"},
+                      query=lambda _: SimpleNamespace(state="installed"), packages_verified=True,
+                      include_personal_tools=True)
+        with patch("install.user_config.run_initial_bootstrap", return_value="complete") as bootstrap:
+            self.assertEqual(run_user_config(**kwargs), "complete")
+        self.assertTrue(bootstrap.call_args.kwargs["include_personal_tools"])
+
 
 if __name__ == "__main__":
     unittest.main()

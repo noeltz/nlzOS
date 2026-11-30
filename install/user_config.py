@@ -85,10 +85,13 @@ def prepare_dotfiles_source(repository: str, revision: str, destination: Path,
 
 def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Path,
                     source: Path, binding: DotfileBinding, components: ComponentManifest,
-                    profiles: set[str], query: Callable, packages_verified: bool) -> str:
+                    profiles: set[str], query: Callable, packages_verified: bool,
+                    include_personal_tools: bool = False) -> str:
     """Apply the first bound checkout after package and component prerequisites."""
     if type(packages_verified) is not bool or not packages_verified:
         raise UserConfigError("Package module prerequisites have not been verified.")
+    if type(include_personal_tools) is not bool:
+        raise UserConfigError("Personal-tool selection must be a boolean.")
     if binding.status != "ready":
         raise UserConfigError("The dotfiles source revision is not yet bound.")
     if components.status != "ready":
@@ -98,7 +101,7 @@ def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Pat
     try:
         result = run_initial_bootstrap(
             components, profiles, query, source, home, config_home, state_home / "nlz", user,
-            expected_revision=binding.revision,
+            expected_revision=binding.revision, include_personal_tools=include_personal_tools,
         )
     except (BackupError, BootstrapStateError) as exc:
         raise UserConfigError(str(exc)) from exc

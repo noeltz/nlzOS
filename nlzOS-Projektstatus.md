@@ -11,7 +11,7 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 - Abschnitt 15a ist verabschiedet. Codex entwickelt lokal, führt isolierte Tests aus und wertet Befunde aus. Der Projektinhaber startet reale Installer- und erforderliche sudo-Aufrufe, bestätigt den Zypper-Plan und übernimmt GitHub-Pushes sowie Pages.
 - Codex nutzt vorhandene automatische Prüfwege. Abschnitt 15 ordnet sie den Arbeitspaketen zu. Der lokale Übergabestand hält Arbeitsschritt, Gerätebefund, Sicherungen und Entscheidungen für die Fortsetzung fest.
 - `zed` wird aus Tumbleweed bezogen und nur auf realer Hardware geprüft. Benutzer-Umgebungsvariablen liegen in `~/.config/environment.d/60-nlzos.conf`.
-- Vor eigenen OBS-Paketen stehen freigegebene Dritt-OBS-RPMs. Quellen, erste Fingerabdrücke und Änderungen an der Vertrauensgrundlage werden vom Projektinhaber bestätigt. Packman bleibt standardmäßig deaktiviert. Brave Origin wird automatisch versucht und bei einem isolierten Fehler beim nächsten Paketabgleich erneut versucht. Fehlende App-Theme-Vorlagen werden vermerkt.
+- Vor eigenen OBS-Paketen stehen freigegebene Dritt-OBS-RPMs. Quellen, erste Fingerabdrücke und Änderungen an der Vertrauensgrundlage werden vom Projektinhaber bestätigt. Packman bleibt standardmäßig deaktiviert. Brave Origin steht im gemeinsamen Base-Paketplan; Abhängigkeiten löst Zypper. Fehlende App-Theme-Vorlagen werden vermerkt.
 - Dux-Integration folgt der stabilen Tumbleweed-RPM-Basis, dem Niri-gebundenen systemd-Start für DMS und Dux Search, dem paketierten Dux Greeter und der bestehenden Konfigurationshoheit von chezmoi. Duxinstall dient als Herstellerreferenz.
 - Boot- und Idle-Werte sind Orientierung. Ein möglicher Idle-Lauf endet vor der regulären Sperre. Bei Messungen Host und Gast getrennt betrachten.
 
@@ -48,8 +48,9 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 
 ## Aktuelle nächste Schritte
 
-- Die drei fehlenden DMS-Integrationen installieren: `power-profiles-daemon` für DMS-Energieprofile, `cups-pk-helper` für Druckerverwaltung und `cava` für den Visualizer. TuneD ist auf dem Host installiert, aber deaktiviert; der Paketplan muss den Solverbefund bei der Kombination mit `power-profiles-daemon` sichtbar machen.
-- `XDG_MENU_PREFIX=plasma-` über Niris Sitzungsumgebung übernehmen; danach die aktualisierte chezmoi-Datei anwenden und DMS-Systemcheck erneut prüfen.
-- Die bestätigte dunkle Greeter-Palette und Dux Search als bestanden im Abschlussnachweis führen.
-- Proton Pass CLI ist optional und wird bei Bedarf mit `~/.local/bin/install-proton-pass-cli` installiert; Brave Origin bleibt optional.
-- dotfiles-Commit `d476ace` und nlzOS-Commit `5c240e4` sind veröffentlicht; die aktuellen Integrationsänderungen benötigen noch neue Commits.
+- Vollständige AP-02-Preflight-Prüfung abschließen und auf dem Laptop erneut ausführen. Routine-Metadaten- und RPM-Signaturen prüft Zypper; der Installer setzt auf die Owner-bestätigte Quellenliste, GPG-aktivierte Repos und den sichtbaren nativen Key-Prompt. Host-Rerun und weitere Voraussetzungen bleiben ausstehend.
+- Bestehende Testfehler triagieren und beheben, insbesondere veraltete Erwartungen zum Manifeststatus, Preflight-Meldungen und Installer-Grenzen, bevor die nächste systemändernde Modulstrecke erweitert wird.
+- Paketlistenmodell wurde auf direkte Profileinträge vereinfacht; Brave Origin steht in Base. Als nächster Host-Schritt den tatsächlichen Zypper-Plan einschließlich transitive Abhängigkeiten und Scriptlets interaktiv prüfen und bestätigen.
+- Bis zur expliziten Paketplan-Prüfung keine Repository-Key-Prompts bestätigen und keine Pakete installieren.
+- Proton Pass CLI bleibt ein persönliches Opt-in: normaler Dotfile-Bootstrap schließt den Wrapper aus; `--include-personal-tools` legt nur den Wrapper ab und führt Proton-Installation nicht aus.
+- Desktop-/Theme-Abdeckung, optionale Softwareprofile und AP-10-Update-/Wiederherstellungsabläufe nach AP-02 priorisiert fortsetzen; die bestätigten DMS-Integrationen und `XDG_MENU_PREFIX` sind bereits umgesetzt und nicht erneut als offen zu behandeln.

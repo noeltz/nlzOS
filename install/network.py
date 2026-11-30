@@ -1,4 +1,4 @@
-"""Read-only network observations; reachability is not package-source trust."""
+"""Read-only network observations; Zypper handles package-source signatures."""
 
 from dataclasses import dataclass
 from typing import Callable, Iterable

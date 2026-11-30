@@ -1,4 +1,4 @@
-"""Reconcile approved Zypper repositories after independent trust checks."""
+"""Reconcile approved Zypper repositories using native signature enforcement."""
 
 from dataclasses import dataclass
 import os
@@ -93,17 +93,16 @@ def _capture(command: tuple[str, ...], run: Callable) -> subprocess.CompletedPro
 
 def reconcile_repositories(
     sources: tuple,
-    verified_sources: set[str],
     *,
     terminal: bool,
     run: Callable = subprocess.run,
     zypper: str | None = None,
     sudo: str | None = None,
 ) -> tuple[RepositoryResult, ...]:
-    """Add missing repositories only after caller verifies signed metadata.
+    """Add and refresh only allowlisted repositories with native GPG checks.
 
-    Zypper owns its normal key trust prompt and repository refresh. This helper
-    never disables GPG checks, automatically imports keys, or removes/rewrites
+    Zypper owns signature validation and its interactive key trust prompt. This
+    helper never disables GPG checks, auto-accepts keys, or removes/rewrites
     conflicting repositories.
     """
     if not terminal:
@@ -112,11 +111,9 @@ def reconcile_repositories(
     sudo_path = sudo or shutil.which("sudo")
     if not zypper_path or not sudo_path:
         raise RepositoryError("The required zypper or sudo executable is unavailable.")
-    source_map = {item.name: item for item in sources}
-    if len(source_map) != len(sources):
+    source_names = {item.name for item in sources}
+    if len(source_names) != len(sources):
         raise RepositoryError("The approved repository manifest contains duplicate aliases.")
-    if not verified_sources.issubset(source_map):
-        raise RepositoryError("Trust evidence refers to an unknown repository.")
 
     listing = _capture((zypper_path, "--no-color", "--no-refresh", "repos", "--uri"), run)
     if listing.returncode != 0:
@@ -124,16 +121,13 @@ def reconcile_repositories(
     records = parse_repository_table(listing.stdout)
     outcomes: list[RepositoryResult] = []
     for source in sources:
-        if source.name not in verified_sources:
-            outcomes.append(RepositoryResult(source.name, "blocked", "Source metadata trust has not been verified."))
-            continue
         action, detail = _inspect(source, records)
         if action == "blocked":
             outcomes.append(RepositoryResult(source.name, "blocked", detail))
             continue
 
         if action == "add":
-            add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", "--refresh",
+            add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", "--gpgcheck", "--refresh",
                        source.base_url, source.name), check=False)
             if add.returncode != 0:
                 outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not add the repository."))

@@ -1,135 +1,88 @@
-"""Incomplete or contradictory package manifests must never produce a plan."""
+"""The package manifest is four plain lists grouped by approved repository."""
 
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace
 import unittest
 
-from install.package_manifest import ManifestError, PackageManifest, inspect_manifest
-from install.package_plan import PlanError, SourceCandidate, plan_official_rpms, reconcile_detailed_rpms, reconcile_package_set, select_package_source
+from install.package_manifest import ManifestError, inspect_manifest, selected_packages
+from install.package_plan import PlanError, plan_packages
 from install.sources import load_sources
 
 
 ROOT = Path(__file__).resolve().parents[1]
-MANIFEST = ROOT / "packages" / "manifest.toml"
+MANIFEST = ROOT / "packages/manifest.toml"
+SOURCES = ROOT / "packages/sources.toml"
 
 
 class PackageManifestTests(unittest.TestCase):
     def setUp(self):
-        self.sources = load_sources(ROOT / "packages" / "sources.toml")
+        self.sources = load_sources(SOURCES)
 
-    def test_draft_is_reviewable_but_not_installable(self):
+    def test_base_contains_brave_and_third_party_packages_have_routes(self):
         manifest = inspect_manifest(MANIFEST, self.sources)
-        self.assertEqual(manifest.status, "draft")
-        self.assertIn("MozillaFirefox", manifest.profiles["base"])
-        self.assertGreater(len(manifest.unresolved), 0)
-        with self.assertRaises(PlanError):
-            plan_official_rpms(manifest, set(), lambda _: None)
+        requests = dict(selected_packages(manifest, set()))
+        self.assertEqual(requests["MozillaFirefox"], "tumbleweed")
+        self.assertEqual(requests["dms"], "dux-dms")
+        self.assertEqual(requests["dux-greeter"], "dux-repo")
+        self.assertEqual(requests["brave-origin"], "brave-origin")
+        self.assertNotIn("brave-keyring", requests)
 
-    def test_conflicts_unapproved_sources_and_fallback_order_are_rejected(self):
+    def test_profiles_add_only_their_listed_packages(self):
+        manifest = inspect_manifest(MANIFEST, self.sources)
+        base = set(dict(selected_packages(manifest, set())))
+        self.assertEqual(set(dict(selected_packages(manifest, {"development"}))) - base,
+                         {"docker", "zed"})
+        self.assertEqual(set(dict(selected_packages(manifest, {"gaming"}))) - base,
+                         {"steam"})
+        self.assertEqual(set(dict(selected_packages(manifest, {"virtualization"}))) - base,
+                         {"libvirt", "virt-manager"})
+
+    def test_rejects_bad_source_alias_duplicate_or_invalid_profile(self):
         original = MANIFEST.read_text(encoding="utf-8")
+        duplicate = original.replace('rpm = ["docker", "zed"]', 'rpm = ["docker", "docker"]')
         cases = (
-            original.replace('"kitty", "lazygit"', '"kitty", "kitty", "lazygit"'),
-            original.replace('source_order = ["dux-dms"]', 'source_order = ["dux-repo"]', 1),
-            original.replace('source_order = ["tumbleweed", "dux-repo"]', 'source_order = ["dux-repo", "tumbleweed"]', 1),
-            original.replace('condition = "greeter_requires_dux_qt_base"', 'condition = "always"'),
-            original.replace('status = "draft"', 'status = "ready"'),
+            original.replace('brave-origin = ["brave-origin"]', 'unknown = ["brave-origin"]'),
+            duplicate,
             original.replace('[profiles.gaming]', '[profiles.other]'),
+            original.replace('rpm = ["steam"]', 'rpm = "steam"'),
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "manifest.toml"
-            for data in cases:
-                path.write_text(data, encoding="utf-8")
-                with self.subTest(data=data[:70]), self.assertRaises(ManifestError):
+            for text in cases:
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text[-100:]), self.assertRaises(ManifestError):
                     inspect_manifest(path, self.sources)
 
-    def test_planner_rechecks_unique_desired_packages_and_preserves_unknown(self):
-        profiles = {"base": ("kitty", "git"), "development": ("git", "zed"),
-                    "gaming": (), "virtualization": ()}
-        manifest = PackageManifest("ready", (), profiles, ())
-        calls = []
-        def lookup(name):
-            calls.append(name)
-            return SimpleNamespace(state={"git": "installed", "kitty": "absent", "zed": "unknown"}[name])
-        first = plan_official_rpms(manifest, {"development"}, lookup)
-        second = plan_official_rpms(manifest, {"development"}, lookup)
-        self.assertEqual(first, second)
-        self.assertEqual(first.present_unverified, ("git",))
-        self.assertEqual(first.missing, ("kitty",))
-        self.assertEqual(first.unknown, ("zed",))
-        self.assertEqual(calls, ["git", "kitty", "zed"] * 2)
-        with self.assertRaises(PlanError):
-            plan_official_rpms(manifest, {"unsupported"}, lookup)
-
-    def test_source_fallback_requires_verified_absence_and_trust(self):
+    def test_inventory_queries_each_selected_name_once_and_preserves_unknown(self):
         manifest = inspect_manifest(MANIFEST, self.sources)
-        package = next(item for item in manifest.packages if item.name == "quickshell")
-        available = SourceCandidate("available", True, True)
-        missing = SourceCandidate("not-found", True)
-        error = SourceCandidate("error", True)
-        untrusted = SourceCandidate("available", False)
-        self.assertEqual(select_package_source(package, {"tumbleweed": available, "dux-repo": available}).source, "tumbleweed")
-        self.assertEqual(select_package_source(package, {"tumbleweed": missing, "dux-repo": available}).source, "dux-repo")
-        self.assertEqual(select_package_source(package, {"tumbleweed": error, "dux-repo": available}).state, "blocked")
-        self.assertEqual(select_package_source(package, {"tumbleweed": missing, "dux-repo": untrusted}).state, "blocked")
-        self.assertEqual(select_package_source(package, {"tumbleweed": missing}).state, "blocked")
-        self.assertEqual(select_package_source(package, {"tumbleweed": SourceCandidate("available", True), "dux-repo": available}).state, "blocked")
-        self.assertEqual(select_package_source(package, {"tumbleweed": SourceCandidate("available", True, False), "dux-repo": available}).source, "dux-repo")
-
-    def test_conditional_package_requires_a_known_true_condition(self):
-        manifest = inspect_manifest(MANIFEST, self.sources)
-        package = next(item for item in manifest.packages if item.name == "dux-qt-base")
-        sources = {"dux-repo": SourceCandidate("available", True, True)}
-        self.assertEqual(select_package_source(package, sources).state, "blocked")
-        self.assertEqual(select_package_source(package, sources, condition="false").state, "blocked")
-        self.assertEqual(select_package_source(package, sources, condition=False).state, "not-required")
-        self.assertEqual(select_package_source(package, sources, condition=True).source, "dux-repo")
-
-    def test_detailed_package_resolution_is_not_silently_skipped(self):
-        manifest = inspect_manifest(MANIFEST, self.sources)
-        pretend_ready = PackageManifest("ready", (), manifest.profiles, manifest.packages)
-        with self.assertRaisesRegex(PlanError, "resolution is not implemented"):
-            plan_official_rpms(pretend_ready, set(), lambda _: None)
-        artifact_only = PackageManifest("ready", (), manifest.profiles, (), manifest.artifacts)
-        with self.assertRaisesRegex(PlanError, "resolution is not implemented"):
-            plan_official_rpms(artifact_only, set(), lambda _: None)
-
-    def test_detailed_reconciliation_preserves_optional_and_required_failures(self):
-        draft = inspect_manifest(MANIFEST, self.sources)
-        selected = tuple(p for p in draft.packages if p.name in ("dms", "niri", "brave-origin", "dux-qt-base"))
-        ready = PackageManifest("ready", (), draft.profiles, selected)
-        good = SourceCandidate("available", True, True)
-        sources = {"dms": {"dux-dms": good}, "niri": {"tumbleweed": good}}
         calls = []
         def query(name):
             calls.append(name)
-            return SimpleNamespace(state={"dms": "installed", "niri": "unknown"}[name])
-        plan = reconcile_detailed_rpms(ready, set(), query, sources, {"greeter_requires_dux_qt_base": False})
-        self.assertEqual(plan.present_unverified, (("dms", "dux-dms"),))
-        self.assertEqual(plan.blocked[0][0], "niri")
-        self.assertEqual(plan.deferred[0][0], "brave-origin")
-        self.assertEqual(calls, ["dms", "niri"])
+            return SimpleNamespace(state="unknown" if name == "zed" else "absent")
+        plan = plan_packages(manifest, {"development"}, query)
+        self.assertEqual(len(calls), len(set(calls)))
+        self.assertIn("brave-origin", plan.missing)
+        self.assertIn("docker", plan.missing)
+        self.assertIn("zed", plan.unknown)
         with self.assertRaises(PlanError):
-            reconcile_detailed_rpms(draft, set(), query, sources, {})
+            plan_packages(manifest, {"not-a-profile"}, query)
 
-    def test_complete_inventory_view_keeps_artifacts_pending_and_profiles_distinct(self):
-        draft = inspect_manifest(MANIFEST, self.sources)
-        profiles = {"base": ("git",), "development": ("git", "zed"), "gaming": (), "virtualization": ()}
-        dms = next(package for package in draft.packages if package.name == "dms")
-        ready = PackageManifest("ready", (), profiles, (dms,), draft.artifacts)
+    def test_inventory_helper_rejects_unknown_profile_before_querying(self):
+        manifest = inspect_manifest(MANIFEST, self.sources)
         calls = []
-        def query(name):
-            calls.append(name)
-            return SimpleNamespace(state={"git": "installed", "zed": "absent", "dms": "absent"}[name])
-        result = reconcile_package_set(ready, {"development"}, query,
-                                       {"dms": {"dux-dms": SourceCandidate("available", True, True)}}, {})
-        self.assertEqual(result.official.present_unverified, ("git",))
-        self.assertEqual(result.official.missing, ("zed",))
-        self.assertEqual(result.detailed.install, (("dms", "dux-dms"),))
-        self.assertEqual(result.pending_artifacts, ("pass-cli",))
-        self.assertEqual(calls.count("git"), 1)
         with self.assertRaises(PlanError):
-            reconcile_package_set(draft, set(), query, {}, {})
+            plan_packages(manifest, {"not-a-profile"}, lambda name: calls.append(name))
+        self.assertEqual(calls, [])
+
+    def test_external_repository_scope_is_derived_from_listed_packages(self):
+        from install.package_resolver import profile_repository_aliases
+        manifest = inspect_manifest(MANIFEST, self.sources)
+        listed = selected_packages(manifest, set())
+        external = {"dux-dms", "dux-repo", "brave-origin"}
+        official = ("download.opensuse.org-oss", "download.opensuse.org-non-oss",
+                    "download.opensuse.org-tumbleweed")
+        self.assertEqual(profile_repository_aliases(listed, official, external), external)
 
 
 if __name__ == "__main__":

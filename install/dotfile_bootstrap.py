@@ -109,12 +109,14 @@ def prepare_dotfile_backups(source: Path, home: Path, backup_root: Path,
 
 def prepare_component_backups(manifest: ComponentManifest, profiles: set[str], query: Callable,
                               source: Path, home: Path, config_home: Path, backup_root: Path,
-                              *, expected_revision: str, report: Callable[[str], None] = print) -> tuple[BackupResult, ...]:
+                              *, expected_revision: str, include_personal_tools: bool = False,
+                              report: Callable[[str], None] = print) -> tuple[BackupResult, ...]:
     """Select package-ready components and prepare backups for one bootstrap."""
     if config_home != home / ".config":
         raise BackupError("A custom XDG_CONFIG_HOME requires additional target mapping before bootstrap.")
     try:
-        targets = select_component_targets(manifest, profiles, query)
+        targets = select_component_targets(manifest, profiles, query,
+                                           include_personal_tools=include_personal_tools)
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
     return prepare_dotfile_backups(source, home, backup_root, targets,
@@ -123,7 +125,8 @@ def prepare_component_backups(manifest: ComponentManifest, profiles: set[str], q
 
 def apply_initial_components(manifest: ComponentManifest, profiles: set[str], query: Callable,
                              source: Path, home: Path, config_home: Path, backup_root: Path,
-                             *, expected_revision: str, report: Callable[[str], None] = print) -> tuple[Path, ...]:
+                             *, expected_revision: str, include_personal_tools: bool = False,
+                             report: Callable[[str], None] = print) -> tuple[Path, ...]:
     """Apply selected first-run files only after backing up every conflict.
 
     The caller must reuse the same backup_root for every retry and record
@@ -134,7 +137,8 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
     if not source.is_absolute() or not home.is_absolute() or not home.is_dir() or not backup_root.is_absolute():
         raise BackupError("Source, existing home and backup paths must be absolute.")
     try:
-        targets = select_component_targets(manifest, profiles, query)
+        targets = select_component_targets(manifest, profiles, query,
+                                           include_personal_tools=include_personal_tools)
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
     if not targets:
@@ -202,13 +206,14 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
 
 def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query: Callable,
                           source: Path, home: Path, config_home: Path, state_dir: Path,
-                          user: str, *, expected_revision: str,
+                          user: str, *, expected_revision: str, include_personal_tools: bool = False,
                           report: Callable[[str], None] = print) -> str:
     """Perform one locked first bootstrap, or report its earlier completion."""
     if manifest.status != "ready" or not profiles.issubset(manifest.profiles):
         raise BackupError("Component manifest or selected profiles are not ready for bootstrap.")
     try:
-        targets = select_component_targets(manifest, profiles, query)
+        targets = select_component_targets(manifest, profiles, query,
+                                           include_personal_tools=include_personal_tools)
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
     selection = hashlib.sha256("\n".join(sorted(map(str, targets))).encode("utf-8")).hexdigest()
@@ -217,6 +222,7 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
             return "already-complete"
         backup_root = state_dir / "backups" / state.bootstrap_id
         apply_initial_components(manifest, profiles, query, source, home, config_home, backup_root,
-                                 expected_revision=expected_revision, report=report)
+                                 expected_revision=expected_revision,
+                                 include_personal_tools=include_personal_tools, report=report)
         state.mark_complete()
         return "complete"

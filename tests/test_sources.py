@@ -1,4 +1,4 @@
-"""Approved source bindings must not silently accept malformed assignments."""
+"""Repository entries are a small approved alias-to-URL map."""
 
 from pathlib import Path
 import tempfile
@@ -12,30 +12,33 @@ MANIFEST = ROOT / "packages" / "sources.toml"
 
 
 class SourceManifestTests(unittest.TestCase):
-    def test_confirmed_bindings_and_assignments(self):
+    def test_loads_approved_repository_urls(self):
         sources = {source.name: source for source in load_sources(MANIFEST)}
         self.assertEqual(set(sources), {"dux-dms", "dux-repo", "brave-origin"})
-        self.assertEqual(sources["dux-dms"].primary_packages, ("dms",))
-        self.assertEqual(sources["dux-repo"].primary_packages, ("dux-greeter", "dux-search"))
-        self.assertEqual(sources["dux-repo"].fingerprint, "0AB84258D6548122BBE6231F4691CFF5A73F311C")
-        self.assertIn("niri", sources["dux-repo"].fallback_packages)
-        self.assertEqual(sources["brave-origin"].primary_packages, ("brave-origin",))
+        self.assertEqual(
+            sources["brave-origin"].base_url,
+            "https://brave-browser-rpm-release.s3.brave.com/$basearch",
+        )
+        self.assertEqual(set(vars(sources["brave-origin"])),
+                         {"name", "operator", "project", "base_url"})
+        self.assertFalse(hasattr(sources["brave-origin"], "primary_packages"))
 
-    def test_invalid_sources_are_rejected(self):
+    def test_rejects_bad_schema_urls_and_duplicate_repositories(self):
         original = MANIFEST.read_text(encoding="utf-8")
         cases = (
-            original.replace('schema_version = 1', 'schema_version = true'),
-            original.replace('fingerprint = "0AB84258D6548122BBE6231F4691CFF5A73F311C"', 'fingerprint = "311C"', 1),
-            original.replace('https://download.opensuse.org/', 'http://download.opensuse.org/', 1),
-            original.replace('primary_packages = ["dms"]', 'primary_packages = ["dms", "dms"]'),
-            original.replace('conditional_packages = []', 'conditional_packages = ["dms"]', 1),
-            original.replace('fallback_packages = []', 'fallback_packages = []\nunknown = true', 1),
+            original.replace("schema_version = 1", "schema_version = true", 1),
+            original.replace("https://download.opensuse.org/", "http://download.opensuse.org/", 1),
+            original.replace("[sources.brave-origin]", "[sources.dux-dms]"),
+            original.replace("project = \"Brave Origin Release Channel\"", "project = \"home:duxlabs-dev:dms\""),
+            original.replace("base_url = \"https://brave-browser-rpm-release.s3.brave.com/$basearch\"",
+                             "base_url = \"https://download.opensuse.org/repositories/home:/duxlabs-dev:/dms/openSUSE_Tumbleweed\""),
+            original.replace("operator = \"Brave Software\"", "operator = \" \""),
         )
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sources.toml"
-            for data in cases:
-                path.write_text(data, encoding="utf-8")
-                with self.subTest(data=data[:80]), self.assertRaises(SourceManifestError):
+            for text in cases:
+                path.write_text(text, encoding="utf-8")
+                with self.subTest(text=text[-100:]), self.assertRaises(SourceManifestError):
                     load_sources(path)
 
 

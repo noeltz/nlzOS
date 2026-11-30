@@ -13,7 +13,7 @@ Codex nennt in der Übergabe die tatsächlich verwendete Geräte-, Firmware- und
 - **Pflicht** bezeichnet den vorgesehenen Funktionsumfang. **Bedingt** gilt bei der jeweiligen technischen Voraussetzung oder Profilwahl. **Optional** ist eine Ergänzung. Ob eine Funktion automatisch geprüft werden konnte, hält Codex getrennt fest.
 - Entwicklung auf dem vorhandenen Tumbleweed-Laptop in einer lokalen Codex-Sitzung. Codex kann später eine VM auf diesem Gerät anlegen. Das separate Intel-Core-i7-Convertible mit Touch und Fingerabdrucksensor dient der späteren praktischen Nutzung durch den Projektinhaber. Zusätzliche Prüfgeräte, Prüfdaten und Messmittel werden nicht bereitgestellt.
 - Zielprofile sind Desktop, Laptop, Convertible und VM. Der unterstützte Bootpfad folgt INST-01. Angaben zu Intel, AMD, NVIDIA und Hybridgrafik gelten jeweils für das tatsächlich beobachtete System gemäß HW-06.
-- Codex behebt reproduzierbare Fehler im vorgesehenen Funktionsumfang. Fehlt eine geeignete App-Theme-Vorlage, erfasst Codex den Befund gemäß Abschnitt 8. Brave Origin wird gemäß SRC-01 automatisch versucht und bleibt bei einem isolierten Fehler nachholbar. Wesentliche Änderungen nach Abschnitt 15a.9 entscheidet der Projektinhaber.
+- Codex behebt reproduzierbare Fehler im vorgesehenen Funktionsumfang. Fehlt eine geeignete App-Theme-Vorlage, erfasst Codex den Befund gemäß Abschnitt 8. Brave Origin steht als Paket im gemeinsamen Base-Profil. Paketlisten sind die vollständige Sollmenge; nicht gelistete Pakete werden nicht angefordert. Wesentliche Änderungen nach Abschnitt 15a.9 entscheidet der Projektinhaber.
 - Vorgesehener GitHub-Namensraum ist `noeltz`. [`noeltz/nlzOS`](https://github.com/noeltz/nlzOS) enthält Installer und Integration. [`noeltz/dotfiles`](https://github.com/noeltz/dotfiles) enthält den zentralen chezmoi-Quellstand. [`noeltz/nlzOS-packages`](https://github.com/noeltz/nlzOS-packages) bleibt für eigene Paketrezepte reserviert, falls der gezielte Dritt-OBS-Bezug nach SRC-04 fehlt.
 - **Außerhalb des Auftrags** liegen ein eigenes Installations-ISO, automatische Partitionierung oder Bootloader-Migration, automatische Bare-Metal-Wiederherstellung, ein eigener Desktop-Shell-Fork sowie automatische Veröffentlichung persönlicher Dotfiles. Die Repositories liefern Installer, Konfiguration, erforderliche Skripte, eine Betriebsanleitung und eine kurze Liste der durchgeführten Prüfungen.
 
@@ -136,6 +136,7 @@ Der Bash-Einstieg von `install.sh` prüft Python vor dem Parsen der TOML-Datei u
 | `packman_essentials` | Boolean | Standard `false`. Bei `true` dürfen ausschließlich die nach E-26 geprüfte Quelle und die dort freigegebenen Codec-Pakete verwendet werden. Fehlt die Freigabe, bleibt Packman gesperrt und der Installer meldet den Befund. |
 | `flatpak_fallback` | Boolean | Standard `true`. Gibt ausschließlich die ausdrücklich im Projektmanifest freigegebenen Flatpak-Ersatzwege nach E-13 frei. Bei `false` wählt der Installer keinen Flatpak-Ersatzweg. Ist dadurch ein Pflichtpaket nicht erfüllbar, nennt der Paketplan die offene Abhängigkeit. |
 
+
 ```toml
 schema_version = 1
 packman_essentials = false
@@ -150,9 +151,9 @@ flatpak_fallback = true
 |---|---|---|
 | `preflight` | Basisrezept, Installer-Config, Zielkonto, Boot- und Snapshot-Integration, Rechte und Erreichbarkeit prüfen | Voraussetzungen oder konkrete Abweichungen sichtbar |
 | `base-update` | Geprüften Plan auf bestehenden Basisquellen anzeigen und bei Zustimmung umsetzen | Leerer oder erfolgreich abgeschlossener Zypper-Plan, Paketmanager in konsistentem Zustand |
-| `repositories` | Freigegebene Quellen aus dem Manifest prüfen und fehlende Projektquellen mit Signaturprüfung einrichten. Einen isolierten Fehler der Brave-Quelle gemäß SRC-01 getrennt erfassen. | Pflichtquellen auflösbar und verifiziert. Bei blockierter Brave-Quelle den Fortsetzungsstatus an das Paketmodul weitergeben. |
+| `repositories` | Freigegebene Quellen aus dem Manifest prüfen und benötigte Projektquellen mit Zypper-GPG-Prüfung und nativem Key-Prompt einrichten. | Für die gewählte Paketmenge erforderliche Quellen aktiv und GPG-geprüft. |
 | `platform` | Nach Preflight Hardware- und Bootfähigkeiten erfassen und Paketbedarfe ableiten | Lokales Profilinventar und Paketanforderungen liegen vor |
-| `packages` | Aufgelöste Sollmenge der Basis und aktiver Profile gegen die Paketdatenbanken prüfen. Brave Origin separat nach SRC-01 behandeln. | Alle gewählten Pflichtpakete installiert und anhand ihres Bezugswegs verifiziert. |
+| `packages` | Aufgelöste Sollmenge der Basis und aktiver Profile gegen die Paketdatenbanken prüfen. | Alle gewählten Pflichtpakete installiert und anhand ihres Bezugswegs verifiziert. |
 | `system` | Nach erfolgreichem Abgleich der hierfür benötigten Pakete projektverwaltete Systemdateien, Dienste, Autorisierung und Portale gemäß Komponentenmanifest vorbereiten. | Eigentümer, Dateimodi, Validierung und erwarteter Dienstzustand belegt. Grafischer Login wird erst durch `session` aktiviert. |
 | `user-config` | Als Zielbenutzer den gebundenen Dotfile-Stand oder den bestehenden synchronisierten Stand anwenden und beim Erstlauf die Sicherungsregel ausführen | Benutzerdateien und Pfade geprüft, lokaler Zustand erhalten, Erstlaufstatus verifiziert |
 | `session` | Nach `system` und `user-config` Sitzung und Greeter-Konfiguration prüfen, DMS und Dux Search an Niri binden und die vorgesehene Anmeldung aktivieren | Greeter-/Sitzungseinstieg und Benutzer-Units validiert, erster Start gemäß Abschlussdialog |
@@ -160,13 +161,13 @@ flatpak_fallback = true
 
 | Code | Gemeinsame Bedeutung für Installer und `nlz` |
 |---|---|
-| `0` | Erfolg, auch wenn kein Abgleich nötig ist, lediglich eine unterstützte Hardwareoption fehlt oder ein isolierter Brave-Origin-Befund vorliegt und der Pflichtumfang vollständig verifiziert ist |
+| `0` | Erfolg, auch wenn kein Abgleich nötig ist oder lediglich eine unterstützte Hardwareoption fehlt und der gewählte Pflichtumfang vollständig verifiziert ist |
 | `2` | Ungültige Eingabe oder Konfiguration |
 | `3` | Voraussetzung oder Preflight nicht erfüllt |
 | `4` | Konkurrierender Lauf hält den benötigten Lock |
 | `5` | Operation oder Verifikation fehlgeschlagen. In diesem Aufruf wurde noch kein dauerhaft ändernder Arbeitsschritt als erfolgreich verifiziert. Ausgabe nennt die betroffene Stufe und einen möglichen Zwischenzustand. |
 | `6` | Nutzer bricht eine ausstehende Aktion ab oder lehnt sie ab |
-| `7` | Operation teilweise erfolgreich. Mindestens ein dauerhaft ändernder Arbeitsschritt dieses Aufrufs wurde erfolgreich verifiziert und mindestens ein Schritt ist nach der abschließenden Prüfung fehlgeschlagen oder als Pflichtbefund offen. |
+| `7` | Operation teilweise erfolgreich. Mindestens ein dauerhaft ändernder Arbeitsschritt dieses Aufrufs wurde erfolgreich verifiziert und mindestens ein Schritt ist nach der abschließenden Prüfung fehlgeschlagen oder als gewählter Pflichtbefund offen. |
 
 Für `install.sh`, `i`, `u` und `nlz profiles` gilt derselbe Unterschied zwischen `5` und `7`. Ein erfolgreiches Basisupdate oder ein erfolgreich verifiziertes Paket- oder Dateimodul zählt bei einer danach scheiternden Stufe. Gelesene Prüfungen, übersprungene Module, Meldungen, das reine Fortschrittsprotokoll und Ergebnisse früherer Aufrufe zählen nicht. Ein Abbruch durch den Nutzer ergibt `6` und nennt bereits erledigte Schritte. Ein vollständig installiertes oder unverändertes Wunschprofil ergibt `0`. Nach einem unvollständigen Profilabgleich zeigt das Menü den Zustand als `Incomplete`. Bei `nlz config validate`, `nlz config reload` und lesenden Statusbefehlen sind jeweils nur die anwendbaren Codes vorgesehen. Meldungen nennen Ursache, Modul, vorhandene Sicherung und den passenden Wiederanlaufweg.
 
@@ -227,7 +228,7 @@ rpm = [
 ]
 ```
 
-Für diese Kurzform sind logische ID und RPM-Name identisch. Quelle ist eine der zugelassenen offiziellen Tumbleweed-Quellen, die Architektur ist für das Zielsystem geeignet und die Prüfung erfolgt über die RPM-Datenbank. Sonderfälle erhalten im selben Manifest einen detaillierten Eintrag unter `[packages.<id>]`. Er enthält Paket-/App-ID, Typ, Bezugsquelle, Profile, Prüfmethode und erforderliche Aktivierung. Für einen ausdrücklich freigegebenen Flatpak-Ersatzweg im selben logischen App-Eintrag zusätzlich vollständigen Flatpak-Ref, Remote, Installationskontext und Nachweis der Variante angeben. Widersprüchliche Definitionen für dieselbe ID bei der Manifestvalidierung melden. Installationsbefund getrennt mit Tumbleweed-Stand, aufgelöstem Paket, Version, Architektur und Herkunft erfassen.
+Der Schlüssel `rpm` bezeichnet die offiziellen Tumbleweed-Repositories; jeder weitere Schlüssel ist ein Alias aus `packages/sources.toml`. Jeder Wert ist eine einfache Liste von RPM-Namen. Jedes gelistete Paket ist Teil der Sollmenge. Zypper löst transitive Abhängigkeiten und zeigt sie im nativen Dry-Run-Plan. Paketnamen dürfen über die Profile hinweg nicht doppelt gelistet werden. Der Installer blockiert Abhängigkeiten aus nicht freigegebenen Repositories.
 
 Bei jedem vollständigen Installerlauf, beim Paketmodul und beim Ergänzen eines Profils prüft der Installer die wirksame Sollmenge gegen das tatsächlich installierte Inventar. Die Sollmenge umfasst die Basis sowie bereits gewählte und neu angeforderte Profile. Die Profilwahl wird pro Gerät gespeichert. Eine unterbrochene Profilinstallation bleibt als angefordert erkennbar. Ein früherer Modul-Erfolg oder ein gleicher Manifest-Hash darf den Istvergleich nicht überspringen. Mehrfach benötigte Titel einmal installieren. Fehlende Titel mit Paketname und Profil im Terminal anzeigen, installieren und anschließend verifizieren. Ein nicht auflösbarer Eintrag nennt Profil, Paket und Quelle. Ein vollständiger Sollstand erfordert keine zusätzliche Paketinstallation. Das vorgeschaltete Basisupdate behält seinen eigenen Ablauf.
 
@@ -238,12 +239,12 @@ Das Entfernen eines Eintrags aus dem Manifest löst keine Deinstallation aus. Ei
 - Packman Essentials ist gemäß E-26 standardmäßig deaktiviert. Bei konkretem Codec-Bedarf legt Codex Quelle, vollständigen Fingerabdruck, Paket-IDs und Vendor-Zuordnung zur Freigabe vor. Erst ein freigegebener Manifest-Eintrag und `packman_essentials = true` erlauben die Nutzung. Die Freigabe gilt ausschließlich für die benannten Codec-Pakete.
 - Installer und Wrapper speichern keine eigene Log-Historie. Für RPMs, einschließlich Dux, gilt der jeweils auflösbare Stand aus den freigegebenen stabilen Quellen gemäß E-11. Zypper löst Installation und Updates nach dem nativen Verfahren auf. Paket-ID und freigegebene Quelle steuern die Auflösung. Die tatsächlich verwendeten RPM-Versionen können im Abschlussvermerk stehen. nlzOS legt für diese RPMs keine Versionspins an.
 
-**SRC-01 · Paketbezug.** Codex erfasst für automatisch installierte Pakete ID, Architektur, Quelle und verfügbare Prüfmerkmale. Direkt bezogene Artefakte werden an Version, Zielarchitektur, Download-URL und SHA-256 gebunden. Beim Projektabgleich installierten Stand und Prüfsumme gegen den Manifest-Eintrag prüfen. Pflichtpakete folgen dem Modulvertrag. Brave Origin gehört als nachholbares Paket zur automatischen Basissollmenge. Nach bestandener Vertrauensprüfung versucht der Installer den Bezug und die Installation getrennt von Pflichtpaketen. Scheitern Freigabe, Bezug oder Installation isoliert, melden Paketmodul und Abschluss für Brave Origin `Not configured` mit Ursache und nächstem Aufruf. Der Status betrifft das Paket. Bei verifiziertem Pflichtumfang bleibt der Rückgabewert `0`. Beim nächsten vollständigen Installations- oder Projektabgleich beziehungsweise bei `--module packages` erneut prüfen und, soweit der Bezug freigegeben ist, erneut versuchen.
+**SRC-01 · Paketbezug.** Codex erfasst für automatisch installierte Pakete ID, Architektur, Quelle und verfügbare Prüfmerkmale. Direkt bezogene Artefakte werden an Version, Zielarchitektur, Download-URL und SHA-256 gebunden. Beim Projektabgleich installierten Stand und Prüfsumme gegen den Manifest-Eintrag prüfen. Pflichtpakete folgen dem Modulvertrag. Jedes Paket in Base gehört zum Standardumfang. Brave Origin steht direkt unter `[profiles.base].brave-origin`; sein `brave-keyring`-Transitivbedarf wird vom Zypper-Plan aufgelöst.
 
 | Komponente | Erster Bezugsweg und Nachweis |
 |---|---|
 | DMS, Quickshell, Greeter und Dux-Hilfen | Stabile RPMs und feste Projektzuordnung gemäß SRC-05. Für beide Dux-Repositories gilt die Vertrauensprüfung nach SRC-02. |
-| Brave Origin | Stabiles Hersteller-RPM `brave-origin` aus dem [offiziellen Brave-Release-Repository](https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo), Repository-ID `brave-browser`. Den dokumentierten Zypper-Weg unten verwenden. Firefox bleibt Standardbrowser. Ausfälle beim Bezug oder der Installation von Brave Origin werden gemeldet und halten die Basisinstallation nicht auf. |
+| Brave Origin | Hersteller-RPM `brave-origin` im gemeinsamen Base-Profil aus dem [offiziellen Brave-Release-Repository](https://brave-browser-rpm-release.s3.brave.com/brave-browser.repo), Repository-ID `brave-browser`. Firefox bleibt Standardbrowser. |
 | Zed | [openSUSE-Paketseite für `zed`](https://software.opensuse.org/package/zed). Im Development-Profil das native x86-64-RPM `zed` über die Tumbleweed-Standardquelle beziehen, sofern dort auflösbar. Bei fehlender Auflösung SRC-04 anwenden. Zed-bezogene Funktions- und Theme-Checks sind ausschließlich auf realer Hardware vorgesehen. |
 | ONLYOFFICE Desktop Editors | Das offizielle Hersteller-RPM bevorzugen. Ausschließlich für ONLYOFFICE ist der Flatpak-Ersatz `app/org.onlyoffice.desktopeditors/x86_64/stable` aus Flathub nach E-13 freigegeben. Voraussetzungen und Auswahl folgen SRC-03. |
 | Proton Pass CLI | Optionales persönliches Werkzeug, außerhalb des nlzOS-Paketplans. Die dotfiles-Installationshilfe ruft den offiziellen Proton-Installer auf. |
@@ -255,7 +256,7 @@ sudo zypper addrepo https://brave-browser-rpm-release.s3.brave.com/brave-browser
 sudo zypper install brave-origin
 ```
 
-Codex hinterlegt die Herstellerquelle und Paket-ID im Manifest. Bei der Umsetzung prüft Codex HTTPS-Quelle, den ausdrücklich für das Brave-Release-RPM-Repository verwendeten Signaturschlüssel gemäß SRC-02 und die Paketauflösung auf dem Zielsystem. Eine vorhandene passende Repository-Konfiguration wiederverwenden. Aus dieser Quelle ist für den Projektabgleich ausschließlich `brave-origin` zugeordnet. Scheitert die Prüfung oder Installation, den Befund für Brave Origin melden und die Basis regulär weiter einrichten. Der Projektinhaber kann die Anwendung später auch manuell nachziehen. [Brave Origin – openSUSE-Installation](https://brave.com/origin/linux/#release-channel-installation)
+Codex hinterlegt die Herstellerquelle und Paket-IDs im Manifest. Bei der Umsetzung den Zielhost-Resolver verwenden. Eine vorhandene passende Repository-Konfiguration wiederverwenden. Die offizielle Brave-Repo-Datei setzt `gpgcheck=1`; Installationen verwenden Zypper-GPG-Prüfung und den sichtbaren nativen Key-Prompt. `brave-origin` ist gelistet und Teil jedes Base-Plans. Zypper zeigt transitive Abhängigkeiten im Plan. GPG-Prüfung und nativer Key-Prompt bleiben aktiv. [Brave Origin – openSUSE-Installation](https://brave.com/origin/linux/#release-channel-installation)
 
 **SRC-02 · Vertrauensprüfung für externe Pakete.** Vor der ersten Nutzung einer externen RPM-Paketquelle prüft Codex den vollständigen Fingerabdruck des für den konkreten Kanal verwendeten Signaturschlüssels gegen eine separat bezogene, authentisierte Referenz. Für OBS dient eine authentisierte Referenz aus OBS oder vom Projektbetreiber als Grundlage. Für andere Hersteller-Repositories dient die authentisierte Schlüsselreferenz des Herstellers für den jeweiligen RPM-Kanal als Grundlage. Ein allein aus der zu prüfenden Repository-Konfiguration bezogener Schlüssel reicht für den Abgleich nicht aus. Im versionierten Manifest Betreiber, verifizierte HTTPS-Basis-URL, vollständigen Fingerabdruck und zugelassene Paket-IDs festhalten. Abgleich und Freigabe in `docs/sources.md` dokumentieren.
 
@@ -422,7 +423,7 @@ Brave Origin und ONLYOFFICE sind vom App-Theming ausgenommen. Der Projektinhaber
 
 Das Manifest nennt Installation und Bezugsweg je Anwendung. Codex erfasst verfügbare Paket- und Integrationsbefunde über Abschnitt 16. Fehlende Theme-Vorlagen bleiben nach Abschnitt 8 ein separater Befund.
 
-Die folgende Liste legt Funktionsumfang, Referenzprodukte und die vorgesehenen Theme-Anschlüsse fest. Das Paketmanifest legt nach Zielsystemprüfung die Paket-IDs und Bezugswege fest. Firefox ist Standardbrowser. Der Installer versucht Brave Origin gemäß SRC-01 automatisch. Alle Standardzuordnungen per GUI und Konfiguration änderbar. Optionale Profile werden manuell gewählt.
+Die folgende Liste legt Funktionsumfang, Referenzprodukte und die vorgesehenen Theme-Anschlüsse fest. Das Paketmanifest legt nach Zielsystemprüfung die Paket-IDs und Bezugswege fest. Firefox ist Standardbrowser. Brave Origin wird aus dem gemeinsamen Base-Paketplan installiert. Alle Standardzuordnungen per GUI und Konfiguration änderbar. Optionale Profile werden manuell gewählt.
 
 | Funktion | Referenzprodukt und prüfbares Verhalten | Theme-Status und Anschluss |
 |---|---|---|
@@ -431,7 +432,7 @@ Die folgende Liste legt Funktionsumfang, Referenzprodukte und die vorgesehenen T
 | Shell und Prompt | Kitty startet in der Allround-Basis standardmäßig eine interaktive Zsh mit Completion, Vorschlägen, Highlighting und kompaktem Starship-Prompt. Textkonsole und interaktive SSH-Anmeldung verwenden weiterhin die bestehende Login-Shell des Benutzerkontos. Der Installer setzt die Shell ausschließlich in der Kitty-Konfiguration. | Bei vorhandenem Anschluss Zsh und Starship im bereits offenen Kitty über die Terminalpalette |
 | Dateimanager | Dolphin mit Tabs, Vorschau, SMB/NFS/SFTP-Zugriff | Bei vorhandenem Anschluss Dolphin, Dateiliste und Dialoge über den geprüften Qt-Anschluss |
 | Terminal-Dateimanager | Yazi | Vorhandenen Yazi-Anschluss nutzen. Die Wirkung zeigt sich im Terminal. |
-| Browser | Firefox als Standardbrowser. Brave Origin über das Hersteller-RPM gemäß SRC-01 ergänzen, wenn der Bezug am Zielsystem funktioniert. Bis dahin regulärer Betrieb mit Firefox. | Vorhandene Firefox-Integration nach THEME-02. Brave Origin ist `exempt` mit optionalem Benutzer-Hook. |
+| Browser | Firefox als Standardbrowser. Brave Origin aus dem Hersteller-RPM gemäß SRC-01 installieren. | Vorhandene Firefox-Integration nach THEME-02. Brave Origin ist `exempt` mit optionalem Benutzer-Hook. |
 | Editor | Kate mit Tabs und Syntaxhervorhebung | Bei vorhandenem Anschluss Kate, Oberfläche und Editorpalette |
 | Terminaleditor | Neovim | Bei vorhandenem Anschluss Neovim, laufende Instanz mit nativer Integration |
 | IDE (Entwicklungsprofil) | Zed aus dem Tumbleweed-RPM nach SRC-01. | Vorhandenen Anschluss gemäß THEME-06 auf realer Hardware prüfen. |
@@ -842,7 +843,7 @@ Codex liefert den installierbaren Git-Stand, die Paket- und Konfigurationsdateie
 | E-22 | Hardwareaussagen gelten für tatsächlich beobachtete Kombinationen. Fingerabdruck kann der Projektinhaber später am Convertible erproben. Ohne reale Hardware gibt es für AMD, NVIDIA und Hybridgrafik keinen Funktionsbefund. | HW-06 und SEC-01 |
 | E-23 | Die Tastaturbelegung aus Abschnitt 5 ist verbindlich. Super+Q schließt das Fenster, Druck wählt die Region, Umschalt+Druck erfasst die fokussierte Ausgabe und Super plus obere Ziffern 1 bis 9 wählt den Workspace. Der DMS-Launcher bietet den Screenshot-Zugang auch ohne Druck-Taste. | Abschnitt 5 und AP-04 |
 | E-24 | Gemeinsame Benutzer-Umgebungsvariablen liegen unter `~/.config/environment.d/`. | CONF-06 |
-| E-25 | Zed wird aus dem vorgesehenen Tumbleweed-Paket `zed` bezogen. Brave Origin wird automatisch als `brave-origin` aus dem offiziellen Brave-Release-Repository versucht. Bei isoliertem Fehler gilt der Paketstatus `Not configured` und der nächste Paketabgleich versucht den Bezug erneut. | SRC-01, APP-01 und THEME-06 |
+| E-25 | Zed wird aus dem vorgesehenen Tumbleweed-Paket `zed` bezogen. Brave Origin steht als `brave-origin` in der gemeinsamen Base-Paketliste und wird über das offizielle Brave-Release-Repository bezogen. Zypper löst Abhängigkeiten auf. | SRC-01, APP-01 und THEME-06 |
 | E-26 | Packman Essentials bleibt standardmäßig deaktiviert. Eine Freigabe für einen konkreten Codec-Bedarf bindet Quelle, vollständigen Fingerabdruck und Paket-/Vendor-Zuordnung. | INST-02, SRC-02 und Abschnitt 15a.10 |
 | E-27 | Secure Boot ist optional. Ein deaktivierter Zustand ist kein Preflight-Abbruchgrund. Der Projektinhaber bestimmt den Firmwarezustand; nlzOS erfasst und verändert ihn nicht. | INST-01, PWR-03, Abschnitt 12 und AUT-01 |
 
