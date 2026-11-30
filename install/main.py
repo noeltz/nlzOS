@@ -196,6 +196,8 @@ def main(argv: list[str] | None = None) -> int:
         except (RepositoryError, OSError) as exc:
             print(f"Repository setup failed: {exc}", file=sys.stderr)
             return 3
+        print("Resolving the reviewed Base RPM transaction; Zypper will show the package plan when ready…",
+              flush=True)
         result = run_package_module(
             manifest, sources, {"base"}, {}, records, ready,
             lambda name: query_rpm(name, run_read_only), terminal=True,
