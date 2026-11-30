@@ -5,6 +5,7 @@ before invoking the application helper. The entry point is not connected yet.
 """
 
 import os
+import hashlib
 from pathlib import Path
 import re
 import stat
@@ -206,7 +207,12 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
     """Perform one locked first bootstrap, or report its earlier completion."""
     if manifest.status != "ready" or not profiles.issubset(manifest.profiles):
         raise BackupError("Component manifest or selected profiles are not ready for bootstrap.")
-    with locked_bootstrap(state_dir, user, expected_revision, profiles) as state:
+    try:
+        targets = select_component_targets(manifest, profiles, query)
+    except ComponentError as exc:
+        raise BackupError(str(exc)) from exc
+    selection = hashlib.sha256("\n".join(sorted(map(str, targets))).encode("utf-8")).hexdigest()
+    with locked_bootstrap(state_dir, user, expected_revision, profiles, selection) as state:
         if state.complete:
             return "already-complete"
         backup_root = state_dir / "backups" / state.bootstrap_id
