@@ -68,23 +68,33 @@ def _read_state(path: Path) -> dict:
         raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BootstrapStateError(f"Cannot read dotfile bootstrap state: {exc}") from exc
-    if (not isinstance(data, dict) or set(data) != {"version", "bootstrap_id", "user", "revision", "profiles", "status"}
-            or type(data["version"]) is not int or data["version"] != 1
+    old_fields = {"version", "bootstrap_id", "user", "revision", "profiles", "status"}
+    new_fields = old_fields | {"selection"}
+    if (not isinstance(data, dict) or
+            (type(data.get("version")) is not int) or
+            (data["version"] == 1 and set(data) != old_fields) or
+            (data["version"] == 2 and set(data) != new_fields) or
+            data["version"] not in (1, 2)
             or not isinstance(data["bootstrap_id"], str) or not re.fullmatch(r"[0-9a-f]{32}", data["bootstrap_id"])
             or not isinstance(data["user"], str) or not data["user"]
             or not isinstance(data["revision"], str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", data["revision"])
             or not isinstance(data["profiles"], list) or any(not isinstance(p, str) for p in data["profiles"])
             or data["profiles"] != sorted(set(data["profiles"])) or data["status"] not in ("pending", "complete")):
         raise BootstrapStateError("Invalid dotfile bootstrap state.")
+    if data["version"] == 1:
+        data = dict(data, version=2, selection="")
+    if not isinstance(data["selection"], str) or (data["selection"] and not re.fullmatch(r"[0-9a-f]{64}", data["selection"])):
+        raise BootstrapStateError("Invalid dotfile bootstrap selection.")
     return data
 
 
 @contextmanager
-def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[str]):
+def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[str], selection: str = ""):
     """Open a revision journal; retries retain their backup ID, newer commits get a fresh one."""
     if (not state_dir.is_absolute() or not isinstance(user, str) or not user or
             not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision) or
-            not isinstance(profiles, set) or any(not isinstance(p, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in profiles)):
+            not isinstance(profiles, set) or any(not isinstance(p, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in profiles) or
+            not isinstance(selection, str) or (selection and not re.fullmatch(r"[0-9a-f]{64}", selection))):
         raise BootstrapStateError("Invalid dotfile bootstrap identity or profiles.")
     lock_fd = None
     try:
@@ -104,13 +114,21 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[st
                 raise BootstrapStateError("Dotfile bootstrap state belongs to another user.")
             if record["status"] == "pending" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
                 raise BootstrapStateError("Resume the pending bootstrap with its original revision and profiles.")
-            if record["status"] == "complete" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
-                record = {"version": 1, "bootstrap_id": uuid.uuid4().hex, "user": user,
-                          "revision": revision, "profiles": sorted(profiles), "status": "pending"}
+            if record["status"] == "pending" and record["selection"] and record["selection"] != selection:
+                raise BootstrapStateError("Resume the pending bootstrap with its original component selection.")
+            if record["status"] == "pending" and not record["selection"]:
+                record = dict(record, selection=selection)
+                _write_state(path, record)
+            if record["status"] == "complete" and (record["revision"] != revision or
+                    record["profiles"] != sorted(profiles) or record["selection"] != selection):
+                record = {"version": 2, "bootstrap_id": uuid.uuid4().hex, "user": user,
+                          "revision": revision, "profiles": sorted(profiles),
+                          "selection": selection, "status": "pending"}
                 _write_state(path, record)
         else:
-            record = {"version": 1, "bootstrap_id": uuid.uuid4().hex, "user": user,
-                      "revision": revision, "profiles": sorted(profiles), "status": "pending"}
+            record = {"version": 2, "bootstrap_id": uuid.uuid4().hex, "user": user,
+                      "revision": revision, "profiles": sorted(profiles),
+                      "selection": selection, "status": "pending"}
             _write_state(path, record)
         yield BootstrapState(path, record)
     except BootstrapStateError:
