@@ -112,33 +112,28 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str | Callable, profi
         record = _read_state(path) if os.path.lexists(path) else None
         if record is not None and record["user"] != user:
             raise BootstrapStateError("Dotfile bootstrap state belongs to another user.")
+        if record is not None and record["status"] == "complete" and not reapply:
+            yield BootstrapState(path, record)
+            return
+
+        selected_profiles = sorted(profiles)
+        pending = record if record is not None and record["status"] == "pending" else None
+        if pending and (pending["profiles"] != selected_profiles or
+                        pending["selection"] not in ("", selection)):
+            raise BootstrapStateError("Resume the pending bootstrap with its original profiles and component selection.")
         if callable(revision):
-            if record is not None and record["status"] == "complete" and not reapply:
-                yield BootstrapState(path, record)
-                return
-            pending = record if record is not None and record["status"] == "pending" else None
-            if pending and (pending["profiles"] != sorted(profiles) or
-                            pending["selection"] not in ("", selection)):
-                raise BootstrapStateError("Resume the pending bootstrap with its original profiles and component selection.")
             revision = revision(pending["revision"] if pending else None)
             if not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
                 raise BootstrapStateError("Invalid resolved dotfile revision.")
-        if record is not None:
-            if record["status"] == "pending" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
-                raise BootstrapStateError("Resume the pending bootstrap with its original revision and profiles.")
-            if record["status"] == "pending" and record["selection"] and record["selection"] != selection:
-                raise BootstrapStateError("Resume the pending bootstrap with its original component selection.")
-            if record["status"] == "pending" and not record["selection"]:
-                record = dict(record, selection=selection)
-                _write_state(path, record)
-            if record["status"] == "complete" and reapply:
-                record = {"version": 2, "bootstrap_id": uuid.uuid4().hex, "user": user,
-                          "revision": revision, "profiles": sorted(profiles),
-                          "selection": selection, "status": "pending"}
+        if pending:
+            if pending["revision"] != revision:
+                raise BootstrapStateError("Resume the pending bootstrap with its original revision.")
+            if not pending["selection"] and selection:
+                record = dict(pending, selection=selection)
                 _write_state(path, record)
         else:
             record = {"version": 2, "bootstrap_id": uuid.uuid4().hex, "user": user,
-                      "revision": revision, "profiles": sorted(profiles),
+                      "revision": revision, "profiles": selected_profiles,
                       "selection": selection, "status": "pending"}
             _write_state(path, record)
         yield BootstrapState(path, record)

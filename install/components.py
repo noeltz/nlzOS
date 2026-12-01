@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
-import re
 import tomllib
 from typing import Callable
 
@@ -17,7 +16,6 @@ class ComponentFile:
     target: str
     profile: str
     requires: tuple[str, ...]
-    reload: str
     activation: str = "base"
 
 
@@ -43,13 +41,13 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
     except (OSError, tomllib.TOMLDecodeError, UnicodeDecodeError) as exc:
         raise ComponentError(f"Cannot read component manifest: {exc}") from exc
     if (set(data) != {"schema_version", "status", "files"} or type(data["schema_version"]) is not int or
-            data["schema_version"] != 1 or data["status"] not in ("draft", "ready") or
+            data["schema_version"] != 2 or data["status"] not in ("draft", "ready") or
             not isinstance(data["files"], list)):
         raise ComponentError("Invalid component manifest schema.")
     files = []
     targets, sources = set(), set()
     for entry in data["files"]:
-        required_fields = {"source", "target", "owner", "scope", "mode", "runtime_owner", "profile", "requires", "reload"}
+        required_fields = {"source", "target", "profile", "requires"}
         if (not isinstance(entry, dict) or not required_fields.issubset(entry) or
                 set(entry) - required_fields - {"activation"}):
             raise ComponentError("Invalid component file entry.")
@@ -58,22 +56,18 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
             raise ComponentError("Component source and target paths must be safe relative paths.")
         if source in sources or target in targets:
             raise ComponentError(f"Duplicate component source or target: {target}.")
-        if (entry["owner"] != "chezmoi" or entry["scope"] != "user" or entry["mode"] != "full" or
-                entry["runtime_owner"] != "chezmoi" or not isinstance(profile, str) or profile not in profiles):
-            raise ComponentError(f"Invalid component owner or profile: {target}.")
+        if not isinstance(profile, str) or profile not in profiles:
+            raise ComponentError(f"Invalid component profile: {target}.")
         requires = entry["requires"]
         if (not isinstance(requires, list) or any(not isinstance(name, str) or name not in known_packages for name in requires)
                 or len(set(requires)) != len(requires)):
             raise ComponentError(f"Unknown or duplicate component package requirement: {target}.")
-        reload = entry["reload"]
-        if not isinstance(reload, str) or not re.fullmatch(r"[a-z0-9][a-z0-9-]*", reload):
-            raise ComponentError(f"Invalid component reload action: {target}.")
         activation = entry.get("activation", "base")
         if activation not in ("base", "personal"):
             raise ComponentError(f"Invalid component activation: {target}.")
         sources.add(source)
         targets.add(target)
-        files.append(ComponentFile(source, target, profile, tuple(requires), reload, activation))
+        files.append(ComponentFile(source, target, profile, tuple(requires), activation))
     return ComponentManifest(data["status"], tuple(files), frozenset(profiles))
 
 

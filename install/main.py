@@ -131,6 +131,59 @@ def _finish_desktop(project_root: Path, *, terminal: bool) -> int:
     return _finish_session() or _finish_system(project_root, terminal=terminal)
 
 
+def _finish_packages(project_root: Path, config) -> int:
+    try:
+        sources = load_sources(project_root / "packages/sources.toml")
+        manifest = inspect_manifest(project_root / "packages/manifest.toml", sources)
+    except (ValueError, SourceManifestError) as exc:
+        print(f"Invalid package or source manifest: {exc}", file=sys.stderr)
+        return 3
+    profiles = set(config.profiles)
+    zypper, sudo = shutil.which("zypper"), shutil.which("sudo")
+    if not zypper or not sudo:
+        print("The packages module requires zypper and sudo from openSUSE.", file=sys.stderr)
+        return 3
+    if not (sys.stdin.isatty() and sys.stdout.isatty()):
+        print("Run the packages module in a terminal so Zypper can show and confirm its plan.", file=sys.stderr)
+        return 3
+    try:
+        required = _selected_external_sources(manifest, profiles)
+        chosen = tuple(source for source in sources if source.name in required)
+        outcomes = reconcile_repositories(chosen, terminal=True, zypper=zypper, sudo=sudo)
+        ready = {item.alias for item in outcomes if item.state == "ready"}
+        if ready != required:
+            for item in outcomes:
+                if item.state != "ready":
+                    print(f"Repository {item.alias} ({item.state}): {item.detail}", file=sys.stderr)
+            for alias in sorted(required - {item.alias for item in outcomes}):
+                print(f"Repository {alias}: no reconciliation result.", file=sys.stderr)
+            return 3
+        listing = subprocess.run((zypper, "--no-color", "--no-refresh", "repos", "--uri"), capture_output=True, text=True, check=False)
+        if listing.returncode:
+            raise RepositoryError("Cannot inspect configured Zypper repositories after reconciliation.")
+        records = parse_repository_table(listing.stdout)
+        result = run_package_module(manifest, sources, profiles, records, ready,
+            lambda name: query_rpm(name, run_read_only), terminal=True,
+            run=subprocess.run, zypper=zypper, sudo=sudo)
+    except (RepositoryError, OSError, ValueError) as exc:
+        print(f"Package setup failed: {exc}", file=sys.stderr); return 3
+    for message in result.messages: print(message)
+    return result.exit_code
+
+
+
+def _finish_user(project_root: Path, config, args, *, standalone: bool = False) -> int:
+    try:
+        result = _configure_user(project_root, config, include_personal_tools=args.include_personal_tools,
+                                 reapply=args.reapply_user_config)
+    except (OSError, ValueError, KeyError, UserConfigError) as exc:
+        prefix = "User configuration unavailable" if standalone else "Desktop setup paused"
+        print(f"{prefix}: {exc}", file=sys.stderr)
+        return 3 if standalone else 7
+    print(f"User configuration: {result}")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description="Set up nlzOS on openSUSE Tumbleweed.", allow_abbrev=False)
     parser.add_argument("--config", type=Path, help="path to installer TOML configuration")
@@ -159,70 +212,21 @@ def main(argv: list[str] | None = None) -> int:
         print("This installer requires openSUSE Tumbleweed on x86_64.", file=sys.stderr)
         return 3
     project_root = Path(__file__).resolve().parent.parent
-    if args.module in ("user-config", None):
-        if args.module is None:
-            # Default flow continues through package installation below.
-            pass
-        else:
-            try:
-                print(f"User configuration: {_configure_user(project_root, config, include_personal_tools=args.include_personal_tools, reapply=args.reapply_user_config)}")
-                return 0
-            except (OSError, ValueError, KeyError, UserConfigError) as exc:
-                print(f"User configuration unavailable: {exc}", file=sys.stderr)
-                return 3
+    if args.module == "user-config":
+        return _finish_user(project_root, config, args, standalone=True)
     if args.module == "session":
         return _finish_session()
     if args.module == "system":
         return _finish_system(project_root, terminal=sys.stdin.isatty() and sys.stdout.isatty())
-    try:
-        sources = load_sources(project_root / "packages/sources.toml")
-        manifest = inspect_manifest(project_root / "packages/manifest.toml", sources)
-    except (ValueError, SourceManifestError) as exc:
-        print(f"Invalid package or source manifest: {exc}", file=sys.stderr)
-        return 3
-    profiles = set(config.profiles)
-    zypper, sudo = shutil.which("zypper"), shutil.which("sudo")
-    if not zypper or not sudo:
-        print("The packages module requires zypper and sudo from openSUSE.", file=sys.stderr)
-        return 3
-    if not (sys.stdin.isatty() and sys.stdout.isatty()):
-        print("Run the packages module in a terminal so Zypper can show and confirm its plan.", file=sys.stderr)
-        return 3
-    listing = subprocess.run((zypper, "--no-color", "--no-refresh", "repos", "--uri"), capture_output=True, text=True, check=False)
-    if listing.returncode:
-        print("Cannot inspect configured Zypper repositories.", file=sys.stderr); return 3
-    try:
-        records = parse_repository_table(listing.stdout)
-        required = _selected_external_sources(manifest, profiles)
-        chosen = tuple(source for source in sources if source.name in required)
-        outcomes = reconcile_repositories(chosen, terminal=True, zypper=zypper, sudo=sudo)
-        ready = {item.alias for item in outcomes if item.state == "ready"}
-        if ready != required:
-            for item in outcomes:
-                if item.state != "ready":
-                    print(f"Repository {item.alias} ({item.state}): {item.detail}", file=sys.stderr)
-            for alias in sorted(required - {item.alias for item in outcomes}):
-                print(f"Repository {alias}: no reconciliation result.", file=sys.stderr)
-            return 3
-        listing = subprocess.run((zypper, "--no-color", "--no-refresh", "repos", "--uri"), capture_output=True, text=True, check=False)
-        if listing.returncode:
-            raise RepositoryError("Cannot inspect configured Zypper repositories after reconciliation.")
-        records = parse_repository_table(listing.stdout)
-        result = run_package_module(manifest, sources, profiles, records, ready,
-            lambda name: query_rpm(name, run_read_only), terminal=True,
-            run=subprocess.run, zypper=zypper, sudo=sudo)
-    except (RepositoryError, OSError, ValueError) as exc:
-        print(f"Package setup failed: {exc}", file=sys.stderr); return 3
-    for message in result.messages: print(message)
-    if args.module == "packages" or result.exit_code != 0: return result.exit_code
+    package_exit = _finish_packages(project_root, config)
+    if args.module == "packages" or package_exit:
+        return package_exit
     onlyoffice_ok, detail = install_onlyoffice(); print(f"ONLYOFFICE: {detail}")
     if not onlyoffice_ok: return 7
-    try:
-        print(f"User configuration: {_configure_user(project_root, config, include_personal_tools=args.include_personal_tools, reapply=args.reapply_user_config)}")
-    except (OSError, ValueError, KeyError, UserConfigError) as exc:
-        print(f"Desktop setup paused: {exc}", file=sys.stderr); return 7
-    completion = _finish_desktop(project_root, terminal=True)
-    return completion or result.exit_code
+    user_exit = _finish_user(project_root, config, args)
+    if user_exit:
+        return user_exit
+    return _finish_desktop(project_root, terminal=True)
 
 
 if __name__ == "__main__":

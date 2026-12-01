@@ -29,6 +29,41 @@ def _known_greeter_config(source: Path, existing: Path, backup: Path) -> bool:
             and contents == desired[:-len(overlay)])
 
 
+def _matches_config(target: Path, source: Path) -> bool:
+    if target.is_symlink() or not target.is_file():
+        return False
+    metadata = target.stat()
+    return (metadata.st_uid == 0 and stat.S_IMODE(metadata.st_mode) == 0o644
+            and target.read_bytes() == source.read_bytes())
+
+
+def _install_greeter_configs(configs, sudo_path: str, run: Callable) -> None:
+    pending = []
+    for source, target in configs:
+        if target.is_symlink() or (target.exists() and not target.is_file()):
+            raise SystemSetupError(f"Refusing to replace a non-regular file at {target}.")
+        if _matches_config(target, source):
+            continue
+        backup = target.with_name(target.name + ".nlzos-original")
+        if backup.is_symlink() or (backup.exists() and not backup.is_file()):
+            raise SystemSetupError(f"Refusing to use a non-regular backup at {backup}.")
+        if target.exists() and backup.exists() and not _known_greeter_config(source, target, backup):
+            raise SystemSetupError(f"{target} changed after its nlzOS backup; review it before continuing.")
+        pending.append((source, target, backup, target.exists() and not backup.exists()))
+
+    for source, target, backup, needs_backup in pending:
+        if needs_backup:
+            saved = run((sudo_path, "--", "cp", "-a", "--", str(target), str(backup)), check=False)
+            if saved.returncode:
+                raise SystemSetupError(f"Could not preserve the existing file {target}.")
+        installed = run((sudo_path, "--", "install", "-D", "-o", "root", "-g", "root",
+                         "-m", "0644", str(source), str(target)), check=False)
+        if installed.returncode:
+            raise SystemSetupError(f"Could not install {target}.")
+        if not _matches_config(target, source):
+            raise SystemSetupError(f"Installed configuration did not verify: {target}.")
+
+
 def prepare_greetd(project_root: Path, *, terminal: bool,
                    run: Callable = subprocess.run, sudo: str | None = None) -> str:
     """Install reviewed configs with one-time backups and enable greetd.
@@ -73,32 +108,8 @@ def prepare_greetd(project_root: Path, *, terminal: bool,
         raise SystemSetupError(
             f"Another display manager is active ({active_name or 'unknown'}); stop it manually before enabling greetd.")
 
-    for source, target in ((config, "/etc/greetd/config.toml"),
-                           (niri, "/etc/greetd/niri.kdl")):
-        existing = Path(target)
-        if existing.is_symlink():
-            raise SystemSetupError(f"Refusing to replace a symlink at {target}.")
-        if (existing.is_file() and existing.read_bytes() == source.read_bytes() and
-                existing.stat().st_uid == 0 and stat.S_IMODE(existing.stat().st_mode) == 0o644):
-            continue
-        backup = target + ".nlzos-original"
-        backup_path = Path(backup)
-        if backup_path.is_symlink():
-            raise SystemSetupError(f"Refusing to use a symlink backup at {backup}.")
-        if existing.exists() and not Path(backup).exists():
-            saved = run((sudo_path, "--", "cp", "-a", "--", target, backup), check=False)
-            if saved.returncode != 0:
-                raise SystemSetupError(f"Could not preserve the existing file {target}.")
-        elif existing.exists() and Path(backup).exists():
-            if not _known_greeter_config(source, existing, backup_path):
-                raise SystemSetupError(f"{target} changed after its nlzOS backup; review it before continuing.")
-        installed = run((sudo_path, "--", "install", "-D", "-o", "root", "-g", "root",
-                         "-m", "0644", str(source), target), check=False)
-        if installed.returncode != 0:
-            raise SystemSetupError(f"Could not install {target}.")
-        if (not existing.is_file() or existing.read_bytes() != source.read_bytes() or
-                existing.stat().st_uid != 0 or stat.S_IMODE(existing.stat().st_mode) != 0o644):
-            raise SystemSetupError(f"Installed configuration did not verify: {target}.")
+    _install_greeter_configs(((config, Path("/etc/greetd/config.toml")),
+                              (niri, Path("/etc/greetd/niri.kdl"))), sudo_path, run)
 
     enabled = run((sudo_path, "--", systemctl, "enable", "greetd.service"), check=False)
     if enabled.returncode != 0:

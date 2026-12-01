@@ -198,6 +198,18 @@ def reconcile_repositories(
     if listing.returncode != 0:
         raise RepositoryError("Cannot inspect current Zypper repositories.")
     records = parse_repository_table(listing.stdout)
+    def verify_after(source, operation):
+        updated = _capture(list_command, run)
+        if updated.returncode:
+            return None, False, f"Cannot verify the repository after {operation}."
+        observed = parse_repository_table(updated.stdout)
+        state, detail = _inspect(source, observed)
+        if state == "ready" and getattr(source, "key_url", None):
+            issue = _inspect_key_definition(source, repos_dir, required=True)
+            if issue:
+                return observed, False, issue
+        return observed, state == "ready", detail
+
     outcomes: list[RepositoryResult] = []
     for source in sources:
         action, detail = _inspect(source, records)
@@ -236,17 +248,10 @@ def reconcile_repositories(
             if add.returncode != 0:
                 outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not add the repository."))
                 continue
-            updated = _capture(list_command, run)
-            if updated.returncode != 0:
-                outcomes.append(RepositoryResult(source.name, "failed", "Cannot verify the repository after add."))
-                continue
-            records = parse_repository_table(updated.stdout)
-            state, detail = _inspect(source, records)
-            if state == "ready" and getattr(source, "key_url", None):
-                issue = _inspect_key_definition(source, repos_dir, required=True)
-                if issue:
-                    state, detail = "blocked", issue
-            if state != "ready":
+            observed, ready, detail = verify_after(source, "add")
+            if observed is not None:
+                records = observed
+            if not ready:
                 outcomes.append(RepositoryResult(source.name, "failed", detail))
                 continue
 
@@ -255,16 +260,8 @@ def reconcile_repositories(
             outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not refresh the signed repository metadata."))
             continue
 
-        updated = _capture(list_command, run)
-        if updated.returncode != 0:
-            outcomes.append(RepositoryResult(source.name, "failed", "Cannot verify the repository after refresh."))
-            continue
-        after = parse_repository_table(updated.stdout)
-        state, detail = _inspect(source, after)
-        if state == "ready" and getattr(source, "key_url", None):
-            issue = _inspect_key_definition(source, repos_dir, required=True)
-            if issue:
-                state, detail = "blocked", issue
-        outcomes.append(RepositoryResult(source.name, "ready" if state == "ready" else "failed", detail))
-        records = after
+        observed, ready, detail = verify_after(source, "refresh")
+        outcomes.append(RepositoryResult(source.name, "ready" if ready else "failed", detail))
+        if observed is not None:
+            records = observed
     return tuple(outcomes)

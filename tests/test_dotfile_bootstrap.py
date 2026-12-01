@@ -85,7 +85,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",), "new-zsh")
+            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             query = lambda _: SimpleNamespace(state="installed")
             with self.assertRaises(BackupError):
@@ -107,7 +107,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local before bootstrap\n")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",), "new-zsh")
+            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             query = lambda _: SimpleNamespace(state="installed")
             args = (manifest, set(), query, source, home, home / ".config", root / "backups" / "first")
@@ -125,7 +125,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", (), "new-zsh")
+            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ())
             manifest = ComponentManifest("draft", (component,), frozenset({"base"}))
             with self.assertRaises(BackupError):
                 apply_initial_components(manifest, set(), lambda _: None, source, home, home / ".config",
@@ -139,7 +139,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",), "new-zsh")
+            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             state_dir = root / "state" / "nlz"
             with self.assertRaises(BackupError):
@@ -173,7 +173,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             source, old_revision = self.make_source(root)
-            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", (), "new-zsh"),), frozenset({"base"}))
+            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
             args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
             run_initial_bootstrap(*args, expected_revision=old_revision, report=lambda _: None)
@@ -199,7 +199,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("original")
             source, revision = self.make_source(root)
-            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", (), "new-zsh"),), frozenset({"base"}))
+            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
             args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
             real_run = subprocess.run
@@ -228,9 +228,9 @@ class DotfileBootstrapTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             source, revision = self.make_source(root)
-            base = ComponentFile("dot_zshrc", "~/.zshrc", "base", (), "new-zsh")
+            base = ComponentFile("dot_zshrc", "~/.zshrc", "base", ())
             personal = ComponentFile("dot_local/bin/install-proton-pass-cli",
-                                     "~/.local/bin/install-proton-pass-cli", "base", (), "none", "personal")
+                                     "~/.local/bin/install-proton-pass-cli", "base", (), "personal")
             manifest = ComponentManifest("ready", (base, personal), frozenset({"base"}))
             state_dir = root / "state/nlz"
             query = lambda _: SimpleNamespace(state="installed")
@@ -272,7 +272,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             subprocess.run(("git", "-C", str(source), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                             "commit", "-m", "template"), check=True, capture_output=True)
             revision = subprocess.check_output(("git", "-C", str(source), "rev-parse", "HEAD"), text=True).strip()
-            component = ComponentFile("dot_zshrc.tmpl", "~/.zshrc", "base", (), "new-zsh")
+            component = ComponentFile("dot_zshrc.tmpl", "~/.zshrc", "base", ())
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             with self.assertRaisesRegex(BackupError, "differs between staging and destination"):
                 apply_initial_components(manifest, set(), lambda _: None, source, home, home / ".config",
