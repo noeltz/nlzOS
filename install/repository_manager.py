@@ -8,8 +8,13 @@ import re
 import shutil
 import subprocess
 import tempfile
-from urllib.parse import urlsplit
 from typing import Callable
+
+
+try:
+    from .sources import valid_https_url
+except ImportError:  # Direct execution from the install/ entry point.
+    from sources import valid_https_url
 
 
 _ALIAS = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.:-]*")
@@ -103,17 +108,6 @@ def _capture(command: tuple[str, ...], run: Callable) -> subprocess.CompletedPro
                env=dict(os.environ, LC_ALL="C"))
 
 
-def _valid_https(value: object) -> bool:
-    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 for c in value):
-        return False
-    try:
-        url = urlsplit(value)
-        return (url.scheme == "https" and bool(url.hostname) and not url.username
-                and not url.password and not url.fragment and url.port != 0)
-    except ValueError:
-        return False
-
-
 def _inspect_key_definition(source, repos_dir, *, expected_present: bool) -> str | None:
     """Check that on-disk definitions agree with the Zypper listing."""
     repair = f"Inspect {repos_dir} and manually repair the repository definition for {source.name}."
@@ -174,10 +168,10 @@ def reconcile_repositories(
     for index, source in enumerate(sources):
         if not _ALIAS.fullmatch(source.name):
             raise RepositoryError(f"Invalid approved repository alias: {source.name}.")
-        if not _valid_https(source.base_url):
+        if not valid_https_url(source.base_url):
             raise RepositoryError(f"Invalid repository HTTPS URL: {source.name}.")
         key_url = getattr(source, "key_url", None)
-        if key_url is not None and not _valid_https(key_url):
+        if key_url is not None and not valid_https_url(key_url):
             raise RepositoryError(f"Invalid key HTTPS URL: {source.name}.")
         priority = getattr(source, "priority", None)
         if priority is not None and (type(priority) is not int or not 1 <= priority <= 2**31 - 1):

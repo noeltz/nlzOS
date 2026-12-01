@@ -31,7 +31,9 @@ class SourceManifestTests(unittest.TestCase):
         original = MANIFEST.read_text(encoding="utf-8")
         key = 'key_url = "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc"'
         cases = ('"http://example.com/key"', '"https:///key"', '"https://user@example.com/key"',
-                 '"https://example.com/key#fragment"', '"https://example.com/a b"', '""', '42')
+                 '"https://example.com/key#fragment"', '"https://example.com/a b"', '""', '42',
+                 '"https://example.com:0/key"', '"https://example.com:65536/key"',
+                 '"https://example.com:abc/key"', r'"https://example.com/\u0001key"')
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sources.toml"
             path.write_text(original.replace(key, ""), encoding="utf-8")
@@ -41,6 +43,10 @@ class SourceManifestTests(unittest.TestCase):
                 path.write_text(original.replace(key, f"key_url = {value}"), encoding="utf-8")
                 with self.subTest(value=value), self.assertRaises(SourceManifestError):
                     load_sources(path)
+            path.write_text(original.replace(key, 'key_url = "https://example.com:8443/key"'),
+                            encoding="utf-8")
+            self.assertEqual(next(source for source in load_sources(path) if source.name == "brave-origin").key_url,
+                             "https://example.com:8443/key")
             path.write_text(original.replace(key, 'unknown = "value"'), encoding="utf-8")
             with self.assertRaises(SourceManifestError):
                 load_sources(path)

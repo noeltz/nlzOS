@@ -23,12 +23,14 @@ _FIELDS = frozenset({"operator", "project", "base_url"})
 _OPTIONAL_FIELDS = frozenset({"key_url", "priority"})
 
 
-def _https_url(value: object) -> bool:
-    if not isinstance(value, str) or not value or any(char.isspace() for char in value):
+def valid_https_url(value: object) -> bool:
+    """Accept HTTPS repository URLs without credentials, fragments or invalid ports."""
+    if not isinstance(value, str) or not value or any(c.isspace() or ord(c) < 32 for c in value):
         return False
     try:
         url = urlsplit(value)
-        return url.scheme == "https" and bool(url.hostname) and not url.username and not url.password and not url.fragment
+        return (url.scheme == "https" and bool(url.hostname) and not url.username
+                and not url.password and not url.fragment and url.port != 0)
     except ValueError:
         return False
 
@@ -53,9 +55,9 @@ def load_sources(path: Path) -> tuple[Source, ...]:
             raise SourceManifestError(f"Invalid source definition: {name}.")
         if any(not isinstance(item[key], str) or not item[key].strip() for key in ("operator", "project")):
             raise SourceManifestError(f"Missing source identity: {name}.")
-        if not _https_url(item["base_url"]):
+        if not valid_https_url(item["base_url"]):
             raise SourceManifestError(f"Invalid repository HTTPS URL: {name}.")
-        if "key_url" in item and not _https_url(item["key_url"]):
+        if "key_url" in item and not valid_https_url(item["key_url"]):
             raise SourceManifestError(f"Invalid key HTTPS URL: {name}.")
         priority = item.get("priority")
         if "priority" in item and (type(priority) is not int or not 1 <= priority <= 2**31 - 1):
