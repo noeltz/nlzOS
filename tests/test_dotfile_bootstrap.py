@@ -1,5 +1,6 @@
 """Exercise first-run rendering and backup without touching the real home."""
 
+from contextlib import nullcontext
 import hashlib
 from pathlib import Path
 import shutil
@@ -126,31 +127,38 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
+            resolutions = []
+
+            def open_source(pending_revision):
+                resolutions.append(pending_revision)
+                return nullcontext((source, revision))
             component = ComponentFile("~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             state_dir = root / "state" / "nlz"
             with self.assertRaises(BackupError):
-                run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="unknown"), source,
-                                      home, home / ".config", state_dir, "owner", expected_revision=revision)
+                run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="unknown"), open_source,
+                                      home, home / ".config", state_dir, "owner")
             pending = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertEqual(pending["status"], "pending")
             self.assertEqual(pending["selection"], hashlib.sha256(b".zshrc").hexdigest())
-            result = run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="installed"), source,
-                                           home, home / ".config", state_dir, "owner", expected_revision=revision,
+            result = run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="installed"), open_source,
+                                           home, home / ".config", state_dir, "owner",
                                            report=lambda _: None)
             self.assertEqual(result, "complete")
             done = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertEqual(done["bootstrap_id"], pending["bootstrap_id"])
             self.assertEqual(done["selection"], pending["selection"])
+            self.assertEqual(resolutions, [None, revision])
             self.assertEqual(done["status"], "complete")
             self.assertEqual((state_dir / "backups" / done["bootstrap_id"] / ".zshrc").read_text(), "local")
             (home / ".zshrc").write_text("user edit after first run")
-            self.assertEqual(run_initial_bootstrap(manifest, set(), lambda _: None, source, home, home / ".config",
-                                                   state_dir, "owner", expected_revision="b" * 40), "already-complete")
+            self.assertEqual(run_initial_bootstrap(manifest, set(), lambda _: None, open_source, home, home / ".config",
+                                                   state_dir, "owner"), "already-complete")
             self.assertEqual((home / ".zshrc").read_text(), "user edit after first run")
+            self.assertEqual(resolutions, [None, revision])
             self.assertEqual(run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="installed"),
-                                                   source, home, home / ".config", state_dir, "owner",
-                                                   expected_revision=revision, reapply=True, report=lambda _: None), "complete")
+                                                   open_source, home, home / ".config", state_dir, "owner",
+                                                   reapply=True, report=lambda _: None), "complete")
             reapplied = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertNotEqual(done["bootstrap_id"], reapplied["bootstrap_id"])
             self.assertEqual((state_dir / "backups" / reapplied["bootstrap_id"] / ".zshrc").read_text(),
@@ -161,21 +169,22 @@ class DotfileBootstrapTests(unittest.TestCase):
             root = Path(directory)
             home = root / "home"
             home.mkdir()
-            source, old_revision = self.make_source(root)
+            source, revision = self.make_source(root)
+            open_source = lambda _: nullcontext((source, revision))
             manifest = ComponentManifest("ready", (ComponentFile("~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
-            args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
-            run_initial_bootstrap(*args, expected_revision=old_revision, report=lambda _: None)
+            args = (manifest, set(), lambda _: None, open_source, home, home / ".config", state_dir, "owner")
+            run_initial_bootstrap(*args, report=lambda _: None)
             old_state = (state_dir / "dotfile-bootstrap.json").read_bytes()
             (home / ".zshrc").write_text("user edit")
             (source / "dot_zshrc").write_text("new revision content\n")
             subprocess.run(("git", "-C", str(source), "add", "dot_zshrc"), check=True)
             subprocess.run(("git", "-C", str(source), "-c", "user.name=test", "-c", "user.email=test@example.invalid", "commit", "-qm", "new"), check=True)
             revision = subprocess.check_output(("git", "-C", str(source), "rev-parse", "HEAD"), text=True).strip()
-            self.assertEqual(run_initial_bootstrap(*args, expected_revision=revision), "already-complete")
+            self.assertEqual(run_initial_bootstrap(*args), "already-complete")
             self.assertEqual((home / ".zshrc").read_text(), "user edit")
             self.assertEqual((state_dir / "dotfile-bootstrap.json").read_bytes(), old_state)
-            self.assertEqual(run_initial_bootstrap(*args, expected_revision=revision, reapply=True, report=lambda _: None), "complete")
+            self.assertEqual(run_initial_bootstrap(*args, reapply=True, report=lambda _: None), "complete")
             state = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertEqual(state["revision"], revision)
             self.assertEqual((home / ".zshrc").read_text(), "new revision content\n")
@@ -188,9 +197,10 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("original")
             source, revision = self.make_source(root)
+            open_source = lambda _: nullcontext((source, revision))
             manifest = ComponentManifest("ready", (ComponentFile("~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
-            args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
+            args = (manifest, set(), lambda _: None, open_source, home, home / ".config", state_dir, "owner")
             real_run = subprocess.run
 
             def fail_apply(command, **kwargs):
@@ -201,13 +211,13 @@ class DotfileBootstrapTests(unittest.TestCase):
 
             with patch("install.dotfile_bootstrap.subprocess.run", side_effect=fail_apply):
                 with self.assertRaisesRegex(BackupError, "application failed"):
-                    run_initial_bootstrap(*args, expected_revision=revision, report=lambda _: None)
+                    run_initial_bootstrap(*args, report=lambda _: None)
             state = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             backup = state_dir / "backups" / state["bootstrap_id"] / ".zshrc"
             self.assertEqual(state["status"], "pending")
             self.assertEqual(backup.read_text(), "original")
             with self.assertRaises(BackupError):
-                run_initial_bootstrap(*args, expected_revision=revision, reapply=True, report=lambda _: None)
+                run_initial_bootstrap(*args, reapply=True, report=lambda _: None)
             self.assertEqual(backup.read_text(), "original")
             self.assertEqual(json.loads((state_dir / "dotfile-bootstrap.json").read_text()), state)
 
@@ -217,28 +227,28 @@ class DotfileBootstrapTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             source, revision = self.make_source(root)
+            open_source = lambda _: nullcontext((source, revision))
             base = ComponentFile("~/.zshrc", "base", ())
             personal = ComponentFile("~/.local/bin/install-proton-pass-cli", "base", (), "personal")
             manifest = ComponentManifest("ready", (base, personal), frozenset({"base"}))
             state_dir = root / "state/nlz"
             query = lambda _: SimpleNamespace(state="installed")
 
-            self.assertEqual(run_initial_bootstrap(manifest, set(), query, source, home,
+            self.assertEqual(run_initial_bootstrap(manifest, set(), query, open_source, home,
                                                    home / ".config", state_dir, "owner",
-                                                   expected_revision=revision, report=lambda _: None), "complete")
+                                                   report=lambda _: None), "complete")
             wrapper_target = home / ".local/bin/install-proton-pass-cli"
             self.assertFalse(wrapper_target.exists())
             base_state = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
 
-            self.assertEqual(run_initial_bootstrap(manifest, set(), query, source, home,
+            self.assertEqual(run_initial_bootstrap(manifest, set(), query, open_source, home,
                                                    home / ".config", state_dir, "owner",
-                                                   expected_revision=revision,
                                                    include_personal_tools=True,
                                                    report=lambda _: None), "already-complete")
             self.assertFalse(wrapper_target.exists())
-            self.assertEqual(run_initial_bootstrap(manifest, set(), query, source, home,
+            self.assertEqual(run_initial_bootstrap(manifest, set(), query, open_source, home,
                                                    home / ".config", state_dir, "owner",
-                                                   expected_revision=revision, include_personal_tools=True,
+                                                   include_personal_tools=True,
                                                    reapply=True, report=lambda _: None), "complete")
             personal_state = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertTrue(wrapper_target.is_file())

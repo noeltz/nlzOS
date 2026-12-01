@@ -12,7 +12,7 @@ import re
 import stat
 import subprocess
 import tempfile
-from typing import Callable
+from typing import Callable, ContextManager
 
 try:
     from .dotfile_backup import BackupError, backup_rendered_targets
@@ -150,8 +150,9 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
 
 
 def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query: Callable,
-                          source: Path | Callable, home: Path, config_home: Path, state_dir: Path,
-                          user: str, *, expected_revision: str | None = None, include_personal_tools: bool = False,
+                          source: Callable[[str | None], ContextManager[tuple[Path, str]]],
+                          home: Path, config_home: Path, state_dir: Path, user: str, *,
+                          include_personal_tools: bool = False,
                           report: Callable[[str], None] = print, reapply: bool = False) -> str:
     """Perform one locked first bootstrap, or report its earlier completion."""
     try:
@@ -160,15 +161,14 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
         raise BackupError(str(exc)) from exc
     selection = hashlib.sha256("\n".join(sorted(str(item.relative_target) for item in files)).encode("utf-8")).hexdigest()
     with ExitStack() as stack:
-        checkout = source
+        checkout: Path
 
         def resolve_revision(resume_revision):
             nonlocal checkout
             checkout, revision = stack.enter_context(source(resume_revision))
             return revision
 
-        revision_input = resolve_revision if callable(source) else expected_revision
-        state = stack.enter_context(locked_bootstrap(state_dir, user, revision_input, profiles,
+        state = stack.enter_context(locked_bootstrap(state_dir, user, resolve_revision, profiles,
                                                      selection, reapply=reapply))
         if state.complete:
             return "already-complete"
