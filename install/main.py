@@ -11,7 +11,7 @@ import sys
 
 from config import ConfigError, load_config
 from evidence import run_read_only
-from sources import SourceManifestError, load_sources
+from sources import load_sources
 from package_inventory import query_rpm
 from package_manifest import PROFILES, inspect_manifest, selected_packages
 from package_plan import plan_packages
@@ -91,8 +91,7 @@ def _configure_session() -> str:
     if not shutil.which("dsearch"):
         raise SessionLinkError("The Dux Search package is installed without its dsearch command.")
     dsearch_unit = config_home / "systemd/user/dsearch.service"
-    plan = plan_session_links(config_home, units[0].parent, dsearch_unit,
-                              search_filename_only=True)
+    plan = plan_session_links(config_home, units[0].parent, dsearch_unit)
     apply_session_links(plan)
     return "Niri session is bound to packaged DMS and project-managed Dux Search services."
 
@@ -135,7 +134,7 @@ def _finish_packages(project_root: Path, config) -> int:
     try:
         sources = load_sources(project_root / "packages/sources.toml")
         manifest = inspect_manifest(project_root / "packages/manifest.toml", sources)
-    except (ValueError, SourceManifestError) as exc:
+    except ValueError as exc:
         print(f"Invalid package or source manifest: {exc}", file=sys.stderr)
         return 3
     profiles = set(config.profiles)
@@ -165,7 +164,7 @@ def _finish_packages(project_root: Path, config) -> int:
         result = run_package_module(manifest, sources, profiles, records, ready,
             lambda name: query_rpm(name, run_read_only), terminal=True,
             run=subprocess.run, zypper=zypper, sudo=sudo)
-    except (RepositoryError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         print(f"Package setup failed: {exc}", file=sys.stderr); return 3
     for message in result.messages: print(message)
     return result.exit_code

@@ -10,7 +10,7 @@ from package_resolver import OFFICIAL_REPOSITORIES
 
 class PackageModuleTests(unittest.TestCase):
     def setUp(self):
-        self.records = tuple(RepositoryRecord(alias, alias, True, True, True, uri)
+        self.records = tuple(RepositoryRecord(alias, True, True, True, uri)
                              for alias, uri in OFFICIAL_REPOSITORIES.items())
 
     def run_module(self, listed, records, selected=()):
@@ -40,7 +40,7 @@ class PackageModuleTests(unittest.TestCase):
 
     def test_missing_requests_keep_source_and_order(self):
         source = SimpleNamespace(name="external", base_url="https://approved.example/repo")
-        record = RepositoryRecord("external", "external", True, True, True, source.base_url)
+        record = RepositoryRecord("external", True, True, True, source.base_url)
         listed = (("browser", "external"), ("present", "tumbleweed"), ("editor", "tumbleweed"))
         outcome = SimpleNamespace(exit_code=0, verified=("browser", "editor"), unresolved=())
         with patch("install.package_module.selected_packages", return_value=listed), \
@@ -57,7 +57,7 @@ class PackageModuleTests(unittest.TestCase):
     def test_spoofed_official_uri_is_rejected(self):
         bad = list(self.records)
         first = bad[0]
-        bad[0] = RepositoryRecord(first.alias, first.name, True, True, True, "https://evil.invalid/")
+        bad[0] = RepositoryRecord(first.alias, True, True, True, "https://evil.invalid/")
         result = self.run_module((("browser", "tumbleweed"),), tuple(bad))
         self.assertEqual(result.exit_code, 3)
         self.assertIn(first.alias, result.messages[0])
@@ -65,7 +65,7 @@ class PackageModuleTests(unittest.TestCase):
 
     def test_external_repository_url_mismatch_is_surfaced(self):
         source = SimpleNamespace(name="external", base_url="https://approved.example/repo")
-        record = RepositoryRecord("external", "external", True, True, True, "https://other.example/repo")
+        record = RepositoryRecord("external", True, True, True, "https://other.example/repo")
         with patch("install.package_module.selected_packages", return_value=(("browser", "external"),)):
             result = run_package_module(None, (source,), set(), self.records + (record,), {"external"},
                                         lambda name: self.fail("must not query inventory"),
@@ -76,7 +76,7 @@ class PackageModuleTests(unittest.TestCase):
         self.assertIn("changed", result.messages[0])
 
     def test_unchecked_dependency_repository_is_rejected(self):
-        bad = self.records + (RepositoryRecord("other", "other", True, False, True, "https://example.org/"),)
+        bad = self.records + (RepositoryRecord("other", True, False, True, "https://example.org/"),)
         result = self.run_module((("browser", "tumbleweed"),), bad)
         self.assertIn("other", result.messages[0])
         self.assertEqual(result.exit_code, 3)

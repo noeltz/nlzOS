@@ -12,7 +12,6 @@ from package_resolver import (
 from repository_manager import RepositoryError, RepositoryRecord, source_uri_matches
 from zypper_transaction import (
     PackageRequest,
-    TransactionError,
     install_transaction,
 )
 
@@ -82,5 +81,5 @@ def run_package_module(
         messages = tuple([*(f"Installed: {name}" for name in transaction.verified),
                           *(f"Not installed: {name}" for name in transaction.unresolved)])
         return PackageModuleResult(transaction.exit_code, messages)
-    except (RepositoryError, TransactionError, OSError, ValueError) as exc:
+    except (OSError, ValueError) as exc:
         return PackageModuleResult(3, (str(exc),))

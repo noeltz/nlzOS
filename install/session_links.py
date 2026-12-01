@@ -19,24 +19,18 @@ class SessionLinkPlan:
     links: tuple[tuple[Path, Path], ...]
 
 
-def plan_session_links(config_home: Path, dms_unit_dir: Path, dsearch_unit: Path | None = None, *, search_filename_only: bool) -> SessionLinkPlan:
+def plan_session_links(config_home: Path, dms_unit_dir: Path, dsearch_unit: Path) -> SessionLinkPlan:
     """Plan the packaged DMS and project-managed filename-only Search service links."""
-    if dsearch_unit is None:
-        dsearch_unit = dms_unit_dir / "dsearch.service"
     if not config_home.is_absolute() or not dms_unit_dir.is_absolute() or not dsearch_unit.is_absolute():
         raise SessionLinkError("Config and user service paths must be absolute.")
-    if type(search_filename_only) is not bool:
-        raise SessionLinkError("Search indexing verification must be explicit.")
     wants = config_home / "systemd/user/niri.service.wants"
     dms_unit = dms_unit_dir / "dms.service"
     if not dms_unit.is_file():
         raise SessionLinkError(f"Packaged DMS user unit is missing: {dms_unit}.")
-    links = [(wants / "dms.service", dms_unit)]
-    if search_filename_only:
-        if dsearch_unit.name != "dsearch.service" or not dsearch_unit.is_file():
-            raise SessionLinkError(f"Project-managed Dux Search user unit is missing: {dsearch_unit}.")
-        links.append((wants / "dsearch.service", dsearch_unit))
-    return SessionLinkPlan(wants, tuple(links))
+    if dsearch_unit.name != "dsearch.service" or not dsearch_unit.is_file():
+        raise SessionLinkError(f"Project-managed Dux Search user unit is missing: {dsearch_unit}.")
+    return SessionLinkPlan(wants, ((wants / "dms.service", dms_unit),
+                                  (wants / "dsearch.service", dsearch_unit)))
 
 
 def apply_session_links(plan: SessionLinkPlan) -> None:

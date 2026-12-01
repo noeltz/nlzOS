@@ -6,17 +6,8 @@ from typing import Callable
 
 
 @dataclass(frozen=True)
-class InstalledRpm:
-    name: str
-    epoch_version_release: str
-    architecture: str
-    vendor: str
-
-
-@dataclass(frozen=True)
 class RpmInventory:
     state: str  # installed, absent, or unknown
-    packages: tuple[InstalledRpm, ...] = ()
 
 
 def query_rpm(name: str, runner: Callable) -> RpmInventory:
@@ -31,10 +22,9 @@ def query_rpm(name: str, runner: Callable) -> RpmInventory:
         return RpmInventory("absent")
     if result.returncode != 0:
         return RpmInventory("unknown")
-    packages = []
-    for line in result.stdout.splitlines():
+    lines = result.stdout.splitlines()
+    for line in lines:
         fields = line.split("\t")
         if len(fields) != 4 or fields[0] != name or any(not field for field in fields):
             return RpmInventory("unknown")
-        packages.append(InstalledRpm(*fields))
-    return RpmInventory("installed", tuple(packages)) if packages else RpmInventory("unknown")
+    return RpmInventory("installed" if lines else "unknown")

@@ -15,21 +15,20 @@ class SessionLinksTests(unittest.TestCase):
         self.config = root / "config"
         self.units = root / "units"
         self.units.mkdir()
-        for unit in ("dms.service", "dsearch.service"):
-            (self.units / unit).write_text("[Service]\nExecStart=/bin/true\n")
+        self.search = self.config / "systemd/user/dsearch.service"
+        self.search.parent.mkdir(parents=True)
+        for unit in (self.units / "dms.service", self.search):
+            unit.write_text("[Service]\nExecStart=/bin/true\n")
 
-    def test_links_are_idempotent_and_search_needs_verification(self):
-        plan = plan_session_links(self.config, self.units, search_filename_only=False)
+    def test_links_are_idempotent_and_use_explicit_search_unit(self):
+        plan = plan_session_links(self.config, self.units, self.search)
         apply_session_links(plan)
         apply_session_links(plan)
         self.assertEqual((plan.wants_dir / "dms.service").readlink(), self.units / "dms.service")
-        self.assertFalse((plan.wants_dir / "dsearch.service").exists())
-        enabled = plan_session_links(self.config, self.units, search_filename_only=True)
-        apply_session_links(enabled)
-        self.assertEqual((enabled.wants_dir / "dsearch.service").readlink(), self.units / "dsearch.service")
+        self.assertEqual((plan.wants_dir / "dsearch.service").readlink(), self.search)
 
     def test_conflict_is_not_overwritten_and_no_other_link_is_created(self):
-        plan = plan_session_links(self.config, self.units, search_filename_only=True)
+        plan = plan_session_links(self.config, self.units, self.search)
         plan.wants_dir.mkdir(parents=True)
         conflict = plan.wants_dir / "dsearch.service"
         conflict.write_text("user service")
@@ -38,12 +37,11 @@ class SessionLinksTests(unittest.TestCase):
         self.assertEqual(conflict.read_text(), "user service")
         self.assertFalse((plan.wants_dir / "dms.service").exists())
 
-    def test_missing_units_and_unknown_search_state_stop(self):
-        (self.units / "dsearch.service").unlink()
-        with self.assertRaises(SessionLinkError):
-            plan_session_links(self.config, self.units, search_filename_only=True)
-        with self.assertRaises(SessionLinkError):
-            plan_session_links(self.config, self.units, search_filename_only=None)
+    def test_missing_search_unit_does_not_fall_back_to_packaged_unit(self):
+        (self.units / "dsearch.service").write_text(self.search.read_text())
+        self.search.unlink()
+        with self.assertRaisesRegex(SessionLinkError, "Project-managed Dux Search"):
+            plan_session_links(self.config, self.units, self.search)
 
 
 if __name__ == "__main__":

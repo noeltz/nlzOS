@@ -22,7 +22,6 @@ class RepositoryError(ValueError):
 @dataclass(frozen=True)
 class RepositoryRecord:
     alias: str
-    name: str
     enabled: bool
     gpg_checked: bool
     autorefresh: bool
@@ -54,7 +53,6 @@ def parse_repository_table(output: str) -> tuple[RepositoryRecord, ...]:
         seen.add(alias)
         result.append(RepositoryRecord(
             alias=alias,
-            name=name,
             enabled=enabled.casefold() == "yes",
             gpg_checked=gpg.casefold().endswith("yes"),
             autorefresh=refresh.casefold() == "yes",
@@ -79,8 +77,6 @@ def source_uri_matches(expected: str, observed: str) -> bool:
 
 
 def _inspect(source, records: tuple[RepositoryRecord, ...]) -> tuple[str, str]:
-    if not _ALIAS.fullmatch(source.name):
-        raise RepositoryError(f"Invalid approved repository alias: {source.name}.")
     matches = [item for item in records if item.alias == source.name]
     same_uri = [item for item in records if source_uri_matches(source.base_url, item.uri)]
     if not matches:
@@ -143,7 +139,7 @@ def _inspect_key_definition(source, repos_dir, *, expected_present: bool) -> str
             return f"Missing or conflicting baseurl. {repair}"
         if section.get("enabled", "").strip() != "1" or section.get("gpgcheck", "").strip() != "1":
             return f"Repository must enable GPG checks and be enabled. {repair}"
-    except (OSError, UnicodeError, configparser.Error, ValueError) as exc:
+    except (OSError, configparser.Error, ValueError) as exc:
         return f"Cannot safely inspect repository definitions ({exc}). {repair}"
     if not expected_present:
         return f"Alias exists outside Zypper listing; manually repair {repos_dir}."
