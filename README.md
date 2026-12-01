@@ -18,6 +18,8 @@ Secure Boot may be enabled or disabled. Do not run as root.
 
 ## Resume a step
 
+For everyday updates and recovery, see the [short runbook](docs/runbook.md).
+
 The intended individual steps are `--module packages`, `--module user-config`, `--module session`, and `--module system`. User dotfiles are applied once; subsequent normal runs leave them alone. To deliberately apply them again, use `--module user-config --reapply-user-config`; differing files must be backed up before replacement. A personal-tools opt-in after initial application likewise needs explicit reapplication. System-file conflicts and greetd backups remain subject to their own checks. These paths need verification on a real VM or host.
 
 Proton Pass CLI is an optional personal tool, not part of the Base installation. A normal user-configuration bootstrap does not deploy its installer wrapper. To opt in, run `./install/install.sh --module user-config --include-personal-tools --reapply-user-config`; this is intended only to apply the backed-up chezmoi wrapper at `~/.local/bin/install-proton-pass-cli` and does not install Proton Pass. Run the wrapper yourself when you want Proton's official installer to install into `~/.local/bin`.

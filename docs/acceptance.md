@@ -1,5 +1,19 @@
 # Acceptance and development evidence
 
+## AP-06: default wallpaper and live theming
+
+The owner selected `assets/start-dark.webp`, the graphite/teal variant with the flat nlzOS wordmark, as the fresh-install default. The indigo/violet variant is available for contrasting palette tests.
+
+**Live theming: passed (owner-verified on the development laptop).** Kitty, Niri, DMS, Dolphin, and Kate all update their colors live, without a restart.
+
+**First-login wallpaper: passed (owner-verified).** DMS displayed the installer-seeded wallpaper on a fresh graphical login.
+
+**GTK app theming: passed (owner-verified).** GTK apps were tested and followed the desktop theme.
+
+## AP-07: closed without hardware testing
+
+Skipped by owner decision to keep the project focused on daily use. This is not hardware acceptance.
+
 ## Simplified installer: laptop run, 2026-12-01
 
 The owner reports that the simplified installer ran through after recreating the Brave repository with its configured key URL. A subsequent RPM query confirmed `brave-origin-1.100.59-1`, `brave-keyring-1.19-1`, and `liberation-fonts-2.1.5-1.12` installed; the Brave repository definition has `gpgcheck=1` and the configured key URL. This records the laptop run, not verification of other profile combinations or machines.

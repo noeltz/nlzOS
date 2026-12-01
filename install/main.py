@@ -24,6 +24,7 @@ from repository_manager import RepositoryError, parse_repository_table, reconcil
 from session_links import SessionLinkError, apply_session_links, plan_session_links
 from system_setup import SystemSetupError, prepare_greetd
 from flatpak_apps import install_onlyoffice
+from wallpaper import seed_wallpaper
 
 
 MODULES = ("packages", "user-config", "session", "system")
@@ -62,13 +63,17 @@ def _configure_user(project_root: Path, config, *, include_personal_tools: bool 
         raise UserConfigError("Required base packages are not installed: " + ", ".join(missing))
     source = lambda resume: prepare_dotfiles_source(binding.repository, binding.branch,
                                                     data_home / "chezmoi", resume)
-    return run_user_config(
+    result = run_user_config(
         user=config.user, home=home, config_home=config_home,
         state_home=state_home, source=source, binding=binding,
         components=components, profiles=set(config.profiles),
         query=lambda name: query_rpm(name, run_read_only), packages_verified=True,
         include_personal_tools=include_personal_tools, reapply=reapply,
     )
+    if result == "complete" and not reapply:
+        if seed_wallpaper(project_root / "assets/start-dark.webp", config_home, state_home, data_home):
+            print("Seeded the nlzOS wallpaper for the first DMS session.")
+    return result
 
 
 def _configure_session() -> str:
