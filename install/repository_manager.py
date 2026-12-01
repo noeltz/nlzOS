@@ -120,8 +120,8 @@ def _valid_https(value: object) -> bool:
         return False
 
 
-def _inspect_key_definition(source, repos_dir, required):
-    """Fail closed on unreadable or ambiguous repository definitions."""
+def _inspect_key_definition(source, repos_dir, *, expected_present: bool) -> str | None:
+    """Check that on-disk definitions agree with the Zypper listing."""
     repair = f"Inspect {repos_dir} and manually repair the repository definition for {source.name}."
     matches = []
     try:
@@ -134,7 +134,7 @@ def _inspect_key_definition(source, repos_dir, required):
                 parser.read_file(stream)
             if parser.has_section(source.name):
                 matches.append(parser[source.name])
-        if not matches and not required:
+        if not matches and not expected_present:
             return None
         if len(matches) != 1:
             return f"Missing or ambiguous repository alias. {repair}"
@@ -147,6 +147,8 @@ def _inspect_key_definition(source, repos_dir, required):
             return f"Repository must enable GPG checks and be enabled. {repair}"
     except (OSError, UnicodeError, configparser.Error, ValueError) as exc:
         return f"Cannot safely inspect repository definitions ({exc}). {repair}"
+    if not expected_present:
+        return f"Alias exists outside Zypper listing; manually repair {repos_dir}."
     return None
 
 
@@ -205,7 +207,7 @@ def reconcile_repositories(
         observed = parse_repository_table(updated.stdout)
         state, detail = _inspect(source, observed)
         if state == "ready" and getattr(source, "key_url", None):
-            issue = _inspect_key_definition(source, repos_dir, required=True)
+            issue = _inspect_key_definition(source, repos_dir, expected_present=True)
             if issue:
                 return observed, False, issue
         return observed, state == "ready", detail
@@ -214,14 +216,9 @@ def reconcile_repositories(
     for source in sources:
         action, detail = _inspect(source, records)
         if getattr(source, "key_url", None) and action != "blocked":
-            issue = _inspect_key_definition(source, repos_dir, required=action == "ready")
+            issue = _inspect_key_definition(source, repos_dir, expected_present=action == "ready")
             if issue:
                 action, detail = "blocked", issue
-            elif action == "add":
-                # An alias hidden from the Zypper listing must not be overwritten.
-                issue = _inspect_key_definition(source, repos_dir, required=True)
-                if issue is None:
-                    action, detail = "blocked", f"Alias exists outside Zypper listing; manually repair {repos_dir}."
         if action == "blocked":
             outcomes.append(RepositoryResult(source.name, "blocked", detail))
             continue

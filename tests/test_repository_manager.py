@@ -137,6 +137,29 @@ class RepositoryManagerTests(unittest.TestCase):
             self.assertEqual(result[0].state, "blocked")
             self.assertIn("ambiguous", result[0].detail)
 
+    def test_hidden_alias_and_malformed_definition_block_add(self):
+        from pathlib import Path
+        import tempfile
+        from unittest.mock import Mock
+
+        source = SimpleNamespace(name=SOURCE.name, base_url=SOURCE.base_url,
+                                 key_url="https://example.invalid/key")
+        valid = (f"[{source.name}]\nbaseurl={source.base_url}\nenabled=1\n"
+                 f"gpgcheck=1\ngpgkey={source.key_url}\n")
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "hidden.repo"
+            for content, diagnostic in ((valid, "Alias exists outside Zypper listing"),
+                                        ("broken definition\n", "Cannot safely inspect")):
+                with self.subTest(diagnostic=diagnostic):
+                    repo.write_text(content)
+                    run = Mock(return_value=SimpleNamespace(returncode=0, stdout=repo_table(include_dux=False)))
+                    result = reconcile_repositories((source,), terminal=True, run=run,
+                                                    zypper="zypper", sudo="sudo", repos_dir=directory)
+                    self.assertEqual(result[0].state, "blocked")
+                    self.assertIn(diagnostic, result[0].detail)
+                    self.assertEqual(run.call_count, 1)
+                    self.assertIn("repos", run.call_args.args[0])
+
     def test_bad_post_add_state_never_refreshes(self):
         calls = []
         def run(command, **kwargs):

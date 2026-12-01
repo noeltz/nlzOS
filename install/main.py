@@ -14,7 +14,7 @@ from evidence import run_read_only
 from sources import SourceManifestError, load_sources
 from package_inventory import query_rpm
 from package_manifest import PROFILES, inspect_manifest, selected_packages
-from package_plan import PlanError, plan_packages
+from package_plan import plan_packages
 from components import load_component_manifest
 from dotfile_binding import load_dotfile_binding
 from user_config import UserConfigError, run_user_config
@@ -87,7 +87,7 @@ def _configure_session() -> str:
              if line.endswith("/systemd/user/dms.service")]
     if len(units) != 1 or not units[0].is_file():
         raise SessionLinkError("Could not find one packaged DMS user service unit.")
-    home, config_home, _state_home, _data_home = _user_paths()
+    _home, config_home, _state_home, _data_home = _user_paths()
     if not shutil.which("dsearch"):
         raise SessionLinkError("The Dux Search package is installed without its dsearch command.")
     dsearch_unit = config_home / "systemd/user/dsearch.service"

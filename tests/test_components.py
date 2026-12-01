@@ -1,6 +1,5 @@
 """Only declared files with satisfied prerequisites enter a bootstrap."""
 
-from dataclasses import replace
 from pathlib import Path
 import tempfile
 from types import SimpleNamespace

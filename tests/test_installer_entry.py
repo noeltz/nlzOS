@@ -9,7 +9,7 @@ import sys
 import tempfile
 from types import SimpleNamespace
 import unittest
-from unittest.mock import MagicMock, patch
+from unittest.mock import patch
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -108,12 +108,8 @@ class InstallerEntryTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         sources = installer_main.load_sources(root / "packages/sources.toml")
         manifest = installer_main.inspect_manifest(root / "packages/manifest.toml", sources)
-        selected = dict(installer_main.selected_packages(manifest, set()))
-        external = set(installer_main._selected_external_sources(manifest, {"base"}))
-        from package_resolver import profile_repository_aliases
-        official = ("download.opensuse.org-oss", "download.opensuse.org-non-oss",
-                    "download.opensuse.org-tumbleweed")
-        self.assertEqual(profile_repository_aliases(tuple(selected.items()), official, external), external)
+        self.assertEqual(installer_main._selected_external_sources(manifest, set()),
+                         {"brave-origin", "dux-dms", "dux-repo", "nlzOS-packages"})
 
     def test_personal_tools_flag_is_forwarded_only_to_user_bootstrap(self):
         with patch("main.os.getuid", return_value=os.getuid() or 1000), \

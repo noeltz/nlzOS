@@ -75,12 +75,9 @@ def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Pat
     if not all(path.is_absolute() for path in (home, config_home, state_home)):
         raise UserConfigError("User configuration paths must be absolute.")
     try:
-        result = run_initial_bootstrap(
+        return run_initial_bootstrap(
             components, profiles, query, source, home, config_home, state_home / "nlz", user,
             include_personal_tools=include_personal_tools, reapply=reapply,
         )
     except (BackupError, BootstrapStateError) as exc:
         raise UserConfigError(str(exc)) from exc
-    if result == "already-complete":
-        return result
-    return result

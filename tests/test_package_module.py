@@ -25,6 +25,35 @@ class PackageModuleTests(unittest.TestCase):
         self.assertIn("external", result.messages[0])
         self.assertEqual(result.exit_code, 3)
 
+    def test_unknown_inventory_blocks_transaction_even_with_absent_packages(self):
+        listed = (("missing", "tumbleweed"), ("uncertain", "tumbleweed"))
+        states = {"missing": "absent", "uncertain": "unknown"}
+        with patch("install.package_module.selected_packages", return_value=listed), \
+             patch("install.package_module.install_transaction") as transaction:
+            result = run_package_module(None, (), set(), self.records, set(),
+                                        lambda name: SimpleNamespace(state=states[name]),
+                                        terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                        progress=lambda message: None)
+        self.assertEqual(result.exit_code, 3)
+        self.assertEqual(result.messages, ("Installed RPM state is unknown: uncertain",))
+        transaction.assert_not_called()
+
+    def test_missing_requests_keep_source_and_order(self):
+        source = SimpleNamespace(name="external", base_url="https://approved.example/repo")
+        record = RepositoryRecord("external", "external", True, True, True, source.base_url)
+        listed = (("browser", "external"), ("present", "tumbleweed"), ("editor", "tumbleweed"))
+        outcome = SimpleNamespace(exit_code=0, verified=("browser", "editor"), unresolved=())
+        with patch("install.package_module.selected_packages", return_value=listed), \
+             patch("install.package_module.install_transaction", return_value=outcome) as transaction:
+            result = run_package_module(None, (source,), set(), self.records + (record,), {"external"},
+                                        lambda name: SimpleNamespace(state="installed" if name == "present" else "absent"),
+                                        terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                        progress=lambda message: None)
+        self.assertEqual(result.exit_code, 0)
+        from install.package_module import PackageRequest
+        self.assertEqual(transaction.call_args.args[0],
+                         (PackageRequest("browser", "external"), PackageRequest("editor", None)))
+
     def test_spoofed_official_uri_is_rejected(self):
         bad = list(self.records)
         first = bad[0]

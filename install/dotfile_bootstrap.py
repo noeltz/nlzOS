@@ -60,10 +60,10 @@ def _ensure_target_parents(home: Path, targets: tuple[Path, ...]) -> None:
         for part in target.parts[:-1]:
             parent = parent / part
             try:
-                info = parent.lstat()
+                parent.lstat()
             except FileNotFoundError:
                 parent.mkdir(mode=0o755)
-                info = parent.lstat()
+                parent.lstat()
             if not parent.is_dir() or parent.is_symlink():
                 raise BackupError(f"Dotfile target parent is not a real directory: {parent}.")
 

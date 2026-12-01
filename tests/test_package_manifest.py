@@ -79,15 +79,5 @@ class PackageManifestTests(unittest.TestCase):
             plan_packages(manifest, {"not-a-profile"}, lambda name: calls.append(name))
         self.assertEqual(calls, [])
 
-    def test_external_repository_scope_is_derived_from_listed_packages(self):
-        from install.package_resolver import profile_repository_aliases
-        manifest = inspect_manifest(MANIFEST, self.sources)
-        listed = selected_packages(manifest, set())
-        external = {"dux-dms", "dux-repo", "brave-origin", "nlzOS-packages"}
-        official = ("download.opensuse.org-oss", "download.opensuse.org-non-oss",
-                    "download.opensuse.org-tumbleweed")
-        self.assertEqual(profile_repository_aliases(listed, official, external), external)
-
-
 if __name__ == "__main__":
     unittest.main()

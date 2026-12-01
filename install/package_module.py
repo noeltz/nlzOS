@@ -5,6 +5,7 @@ from typing import Callable
 
 from package_inventory import RpmInventory
 from package_manifest import PackageManifest, selected_packages
+from package_plan import inventory_packages
 from package_resolver import (
     official_aliases,
 )
@@ -63,13 +64,12 @@ def run_package_module(
                 raise RepositoryError(f"Approved repository is unavailable, changed, or has GPG checks off: {alias}.")
 
         progress("Checking listed package inventory…")
-        inventory = {name: query(name).state for name, _source in listed}
-        unknown = sorted(name for name, state in inventory.items()
-                         if state not in ("installed", "absent"))
-        if unknown:
-            return PackageModuleResult(3, ("Installed RPM state is unknown: " + ", ".join(unknown),))
+        inventory = inventory_packages((name for name, _source in listed), query)
+        if inventory.unknown:
+            return PackageModuleResult(3, ("Installed RPM state is unknown: " + ", ".join(sorted(inventory.unknown)),))
+        missing_names = set(inventory.missing)
         requests = tuple(PackageRequest(name, None if source == "tumbleweed" else source)
-                         for name, source in listed if inventory[name] == "absent")
+                         for name, source in listed if name in missing_names)
         approved = set(official) | used_external
         if not requests:
             return PackageModuleResult(0, ("All listed packages are already installed.",))
