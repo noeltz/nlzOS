@@ -65,8 +65,6 @@ def _read_state(path: Path) -> dict:
         if path.is_symlink():
             raise BootstrapStateError("Dotfile bootstrap state must not be a symlink.")
         data = json.loads(path.read_text(encoding="utf-8"))
-    except BootstrapStateError:
-        raise
     except (OSError, UnicodeDecodeError, json.JSONDecodeError) as exc:
         raise BootstrapStateError(f"Cannot read dotfile bootstrap state: {exc}") from exc
     old_fields = {"version", "bootstrap_id", "user", "revision", "profiles", "status"}
@@ -90,10 +88,10 @@ def _read_state(path: Path) -> dict:
 
 
 @contextmanager
-def locked_bootstrap(state_dir: Path, user: str, revision: str | Callable, profiles: set[str], selection: str = "", *, reapply: bool = False):
+def locked_bootstrap(state_dir: Path, user: str, resolve_revision: Callable[[str | None], str], profiles: set[str], selection: str = "", *, reapply: bool = False):
     """Open a once-only journal; explicit reapply starts a new transaction."""
     if (not state_dir.is_absolute() or not isinstance(user, str) or not user or
-            not (callable(revision) or isinstance(revision, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)) or
+            not callable(resolve_revision) or
             not isinstance(profiles, set) or any(not isinstance(p, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in profiles) or
             not isinstance(selection, str) or (selection and not re.fullmatch(r"[0-9a-f]{64}", selection)) or type(reapply) is not bool):
         raise BootstrapStateError("Invalid dotfile bootstrap identity or profiles.")
@@ -121,10 +119,9 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str | Callable, profi
         if pending and (pending["profiles"] != selected_profiles or
                         pending["selection"] not in ("", selection)):
             raise BootstrapStateError("Resume the pending bootstrap with its original profiles and component selection.")
-        if callable(revision):
-            revision = revision(pending["revision"] if pending else None)
-            if not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
-                raise BootstrapStateError("Invalid resolved dotfile revision.")
+        revision = resolve_revision(pending["revision"] if pending else None)
+        if not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
+            raise BootstrapStateError("Invalid resolved dotfile revision.")
         if pending:
             if pending["revision"] != revision:
                 raise BootstrapStateError("Resume the pending bootstrap with its original revision.")
@@ -137,8 +134,6 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str | Callable, profi
                       "selection": selection, "status": "pending"}
             _write_state(path, record)
         yield BootstrapState(path, record)
-    except BootstrapStateError:
-        raise
     except OSError as exc:
         raise BootstrapStateError(f"Cannot lock dotfile bootstrap: {exc}") from exc
     finally:

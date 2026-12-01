@@ -10,6 +10,14 @@ from install.bootstrap_state import BootstrapStateError, locked_bootstrap
 
 
 class BootstrapStateTests(unittest.TestCase):
+    def test_invalid_resolved_revision_does_not_create_journal(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state_dir = Path(directory)
+            with self.assertRaisesRegex(BootstrapStateError, "Invalid resolved dotfile revision"):
+                with locked_bootstrap(state_dir, "owner", lambda _: "main", set()):
+                    self.fail("Invalid revision must not open the journal")
+            self.assertFalse((state_dir / "dotfile-bootstrap.json").exists())
+
     def test_branch_resolution_skips_completed_runs_and_resumes_pending_revision(self):
         calls = []
 
@@ -36,26 +44,26 @@ class BootstrapStateTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             state_dir = Path(directory) / "nlz"
             revision = "a" * 40
-            with locked_bootstrap(state_dir, "owner", revision, {"base"}) as state:
+            with locked_bootstrap(state_dir, "owner", lambda _: revision, {"base"}) as state:
                 bootstrap_id = state.bootstrap_id
                 self.assertFalse(state.complete)
                 with self.assertRaises(BootstrapStateError):
-                    with locked_bootstrap(state_dir, "owner", revision, {"base"}):
+                    with locked_bootstrap(state_dir, "owner", lambda _: revision, {"base"}):
                         pass
             with self.assertRaises(BootstrapStateError):
-                with locked_bootstrap(state_dir, "owner", "b" * 40, {"base"}):
+                with locked_bootstrap(state_dir, "owner", lambda _: "b" * 40, {"base"}):
                     pass
-            with locked_bootstrap(state_dir, "owner", revision, {"base"}) as state:
+            with locked_bootstrap(state_dir, "owner", lambda _: revision, {"base"}) as state:
                 self.assertEqual(state.bootstrap_id, bootstrap_id)
                 state.mark_complete()
-            with locked_bootstrap(state_dir, "owner", "b" * 40, {"base", "gaming"}) as state:
+            with locked_bootstrap(state_dir, "owner", lambda _: "b" * 40, {"base", "gaming"}) as state:
                 self.assertTrue(state.complete)
                 self.assertEqual(state.bootstrap_id, bootstrap_id)
-            with locked_bootstrap(state_dir, "owner", "b" * 40, {"base"}, reapply=True) as state:
+            with locked_bootstrap(state_dir, "owner", lambda _: "b" * 40, {"base"}, reapply=True) as state:
                 new_id = state.bootstrap_id
                 self.assertNotEqual(new_id, bootstrap_id)
                 self.assertEqual(state.record["revision"], "b" * 40)
-            with locked_bootstrap(state_dir, "owner", "b" * 40, {"base"}, reapply=True) as state:
+            with locked_bootstrap(state_dir, "owner", lambda _: "b" * 40, {"base"}, reapply=True) as state:
                 self.assertEqual(state.bootstrap_id, new_id)
                 self.assertFalse(state.complete)
                 state.mark_complete()
@@ -68,12 +76,12 @@ class BootstrapStateTests(unittest.TestCase):
             record = state_dir / "dotfile-bootstrap.json"
             record.write_text("not json")
             with self.assertRaises(BootstrapStateError):
-                with locked_bootstrap(state_dir, "owner", "a" * 40, set()):
+                with locked_bootstrap(state_dir, "owner", lambda _: "a" * 40, set()):
                     pass
             record.unlink()
             record.symlink_to(Path(directory) / "other")
             with self.assertRaises(BootstrapStateError):
-                with locked_bootstrap(state_dir, "owner", "a" * 40, set()):
+                with locked_bootstrap(state_dir, "owner", lambda _: "a" * 40, set()):
                     pass
             self.assertFalse(os.path.exists(Path(directory) / "other"))
 

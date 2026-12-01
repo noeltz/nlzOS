@@ -101,8 +101,6 @@ def backup_before_replace(home: Path, relative_target: Path, desired: bytes, bac
                 backup.unlink(missing_ok=True)
                 raise
         return BackupResult("backed-up", backup)
-    except BackupError:
-        raise
     except (OSError, ValueError) as exc:
         raise BackupError(f"Could not back up {target}: {exc}") from exc
 
@@ -133,7 +131,5 @@ def backup_rendered_targets(home: Path, staged_home: Path, backup_root: Path,
                 report(f"Initial dotfile backup: {result.backup}")
             results.append(result)
         return tuple(results)
-    except BackupError:
-        raise
     except (OSError, ValueError) as exc:
         raise BackupError(f"Cannot prepare rendered dotfile backups: {exc}") from exc

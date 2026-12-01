@@ -42,8 +42,6 @@ def verify_dotfiles_checkout(source: Path, expected_revision: str, *, run: Calla
         status = git("status", "--porcelain=v1", "--untracked-files=all")
         if status.returncode != 0 or status.stdout:
             raise BackupError("Dotfiles checkout contains uncommitted changes or cannot be inspected.")
-    except BackupError:
-        raise
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise BackupError(f"Cannot verify the dotfiles checkout: {exc}") from exc
 
@@ -143,8 +141,6 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
                     raise BackupError(f"Dotfile verification failed after application: {actual}. Backups: {backup_root}.")
             verify_dotfiles_checkout(source, expected_revision)
             return targets
-    except BackupError:
-        raise
     except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
         raise BackupError(f"Cannot apply dotfiles; check targets and backups at {backup_root}: {exc}") from exc
 
