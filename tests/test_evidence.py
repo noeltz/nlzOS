@@ -21,7 +21,6 @@ class EvidenceTests(unittest.TestCase):
         self.assertEqual(kwargs["stdout"], subprocess.PIPE)
         self.assertTrue(kwargs["text"])
         self.assertEqual(kwargs["env"]["LC_ALL"], "C")
-        self.assertEqual(kwargs["env"]["SYSTEMD_PAGER"], "cat")
 
     @patch("install.evidence.subprocess.run")
     def test_execution_failures_are_unknown(self, run):

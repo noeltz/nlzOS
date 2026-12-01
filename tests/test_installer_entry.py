@@ -54,7 +54,7 @@ class InstallerEntryTests(unittest.TestCase):
              patch("main.platform.freedesktop_os_release", return_value={"ID": "opensuse-tumbleweed"}), \
              patch("main.load_sources", return_value=(SimpleNamespace(name="example"),)), \
              patch("main.inspect_manifest"), \
-             patch("main._selected_external_sources", return_value={"example"}), \
+             patch("main.selected_packages", return_value=(("example", "example"),)), \
              patch("main.shutil.which", return_value="/bin/tool"), \
              patch("main.sys.stdin.isatty", return_value=True), \
              patch("main.sys.stdout.isatty", return_value=True), \
@@ -101,14 +101,14 @@ class InstallerEntryTests(unittest.TestCase):
         root = Path(__file__).resolve().parents[1]
         sources = installer_main.load_sources(root / "packages/sources.toml")
         manifest = installer_main.inspect_manifest(root / "packages/manifest.toml", sources)
-        self.assertIn("brave-origin", installer_main._selected_external_sources(manifest, {"base"}))
+        self.assertIn("brave-origin", installer_main.external_repositories(installer_main.selected_packages(manifest, {"base"})))
         self.assertIn("brave-origin", dict(installer_main.selected_packages(manifest, set())))
 
     def test_repository_scope_comes_from_listed_packages(self):
         root = Path(__file__).resolve().parents[1]
         sources = installer_main.load_sources(root / "packages/sources.toml")
         manifest = installer_main.inspect_manifest(root / "packages/manifest.toml", sources)
-        self.assertEqual(installer_main._selected_external_sources(manifest, set()),
+        self.assertEqual(installer_main.external_repositories(installer_main.selected_packages(manifest, set())),
                          {"brave-origin", "dux-dms", "dux-repo", "nlzOS-packages"})
 
     def test_personal_tools_flag_is_forwarded_only_to_user_bootstrap(self):
@@ -167,7 +167,7 @@ class InstallerEntryTests(unittest.TestCase):
                  patch("main.load_config", return_value=SimpleNamespace(user="owner", profiles=frozenset())), \
                  patch("main.load_sources", return_value=()), \
                  patch("main.inspect_manifest"), \
-                 patch("main._selected_external_sources", return_value=set()), \
+                 patch("main.selected_packages", return_value=()), \
                  patch("main.shutil.which", return_value="/usr/bin/tool"), \
                  patch("main.sys.stdin.isatty", return_value=True), \
                  patch("main.sys.stdout", new_callable=io.StringIO) as output, \

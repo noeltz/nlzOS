@@ -13,7 +13,7 @@ from config import ConfigError, load_config
 from evidence import run_read_only
 from sources import load_sources
 from package_inventory import query_rpm
-from package_manifest import PROFILES, inspect_manifest, selected_packages
+from package_manifest import PROFILES, external_repositories, inspect_manifest, selected_packages
 from package_plan import plan_packages
 from components import load_component_manifest
 from dotfile_binding import load_dotfile_binding
@@ -38,16 +38,9 @@ def _user_paths():
     return home, config_home, state_home, data_home
 
 
-def _required_base_installed(manifest) -> tuple[bool, list[str]]:
+def _unconfirmed_base_packages(manifest) -> list[str]:
     plan = plan_packages(manifest, set(), lambda name: query_rpm(name, run_read_only))
-    missing = sorted((*plan.missing, *plan.unknown))
-    return not missing, missing
-
-
-def _selected_external_sources(manifest, profiles: set[str]) -> set[str]:
-    """Return repository aliases named by the selected profile lists."""
-    return {source for _name, source in selected_packages(manifest, profiles)
-            if source != "tumbleweed"}
+    return sorted((*plan.missing, *plan.unknown))
 
 
 def _configure_user(project_root: Path, config, *, include_personal_tools: bool = False, reapply: bool = False) -> str:
@@ -58,8 +51,8 @@ def _configure_user(project_root: Path, config, *, include_personal_tools: bool 
                                          set(PROFILES))
     binding = load_dotfile_binding(project_root / "config/dotfiles.toml")
     home, config_home, state_home, data_home = _user_paths()
-    ready, missing = _required_base_installed(packages)
-    if not ready:
+    missing = _unconfirmed_base_packages(packages)
+    if missing:
         raise UserConfigError("Required base packages are not installed: " + ", ".join(missing))
     source = lambda resume: prepare_dotfiles_source(binding.repository, binding.branch,
                                                     data_home / "chezmoi", resume)
@@ -146,7 +139,7 @@ def _finish_packages(project_root: Path, config) -> int:
         print("Run the packages module in a terminal so Zypper can show and confirm its plan.", file=sys.stderr)
         return 3
     try:
-        required = _selected_external_sources(manifest, profiles)
+        required = external_repositories(selected_packages(manifest, profiles))
         chosen = tuple(source for source in sources if source.name in required)
         outcomes = reconcile_repositories(chosen, terminal=True, zypper=zypper, sudo=sudo)
         ready = {item.alias for item in outcomes if item.state == "ready"}

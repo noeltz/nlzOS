@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from typing import Callable
 
 from package_inventory import RpmInventory
-from package_manifest import PackageManifest, selected_packages
+from package_manifest import PackageManifest, external_repositories, selected_packages
 from package_plan import inventory_packages
 from package_resolver import (
     official_aliases,
@@ -49,7 +49,7 @@ def run_package_module(
             raise RepositoryError("Enabled repositories have GPG checks off: " + ", ".join(unchecked))
         source_map = {source.name: source for source in sources}
         record_map = {record.alias: record for record in records}
-        used_external = {source for _name, source in listed if source != "tumbleweed"}
+        used_external = external_repositories(listed)
         missing = sorted(used_external - selected_external_repositories)
         if missing:
             raise RepositoryError("Selected profile repositories were not refreshed: " + ", ".join(missing))

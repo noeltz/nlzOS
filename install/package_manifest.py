@@ -72,3 +72,8 @@ def selected_packages(manifest: PackageManifest, profiles: set[str]) -> tuple[tu
             route = "tumbleweed" if source == "rpm" else source
             result.extend((name, route) for name in names)
     return tuple(result)
+
+
+def external_repositories(requests: tuple[tuple[str, str], ...]) -> set[str]:
+    """Return the external repositories required by the selected requests."""
+    return {source for _name, source in requests if source != "tumbleweed"}
