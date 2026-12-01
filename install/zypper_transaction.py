@@ -4,7 +4,6 @@ from dataclasses import dataclass
 import re
 import shutil
 import subprocess
-import sys
 from typing import Callable
 
 
@@ -68,15 +67,14 @@ def install_transaction(
     official_repositories: set[str],
     *,
     installed: Callable[[str], bool | None],
-    terminal: bool | None = None,
+    terminal: bool,
     run: Callable = subprocess.run,
     zypper: str | None = None,
     sudo: str | None = None,
 ) -> TransactionResult:
     """Run a source-routed request set with Zypper's native prompt."""
     validate_requests(requests, approved_repositories, official_repositories)
-    interactive = sys.stdin.isatty() if terminal is None else terminal
-    if not interactive:
+    if not terminal:
         raise TransactionError("Package installation needs an interactive terminal for Zypper's transaction prompt.")
     for item in requests:
         if installed(item.name) is not False:

@@ -9,10 +9,6 @@ except ImportError:  # Direct execution from the install/ entry point.
     from package_manifest import PackageManifest, selected_packages
 
 
-class PlanError(ValueError):
-    pass
-
-
 @dataclass(frozen=True)
 class RpmPlan:
     missing: tuple[str, ...]
@@ -21,10 +17,7 @@ class RpmPlan:
 
 def plan_packages(manifest: PackageManifest, profiles: set[str], query: Callable) -> RpmPlan:
     """Check every listed package once and preserve unknown RPM database state."""
-    try:
-        names = sorted({name for name, _source in selected_packages(manifest, profiles)})
-    except ValueError as exc:
-        raise PlanError(str(exc)) from exc
+    names = sorted({name for name, _source in selected_packages(manifest, profiles)})
     return inventory_packages(names, query)
 
 

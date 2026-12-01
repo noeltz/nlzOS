@@ -24,15 +24,15 @@ except ImportError:  # Direct execution from the install/ entry point.
     from bootstrap_state import locked_bootstrap
 
 
-def verify_dotfiles_checkout(source: Path, expected_revision: str, *, run: Callable = subprocess.run) -> None:
+def verify_dotfiles_checkout(source: Path, expected_revision: str) -> None:
     """Require the exact clean Git checkout resolved for this transaction."""
     if (not source.is_absolute() or not source.is_dir() or
             not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_revision)):
         raise BackupError("Dotfiles source and full expected Git revision are required.")
     try:
         def git(*args):
-            return run(("git", "-C", str(source), *args), capture_output=True,
-                       text=True, timeout=15, check=False)
+            return subprocess.run(("git", "-C", str(source), *args), capture_output=True,
+                                  text=True, timeout=15, check=False)
         root = git("rev-parse", "--show-toplevel")
         if root.returncode != 0 or Path(root.stdout.strip()).resolve() != source.resolve():
             raise BackupError("Dotfiles source is not the root of a Git checkout.")

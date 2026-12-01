@@ -104,9 +104,6 @@ def _finish_system(project_root: Path, *, terminal: bool) -> int:
     except (OSError, SystemSetupError) as exc:
         print(f"Desktop setup paused: {exc}", file=sys.stderr)
         return 7
-    if not terminal:
-        print("Graphical login is enabled for the next boot; start it later with: sudo systemctl start greetd")
-        return 0
     if input("Start the graphical login now? [y/N] ").strip().casefold() in ("y", "yes"):
         sudo = shutil.which("sudo")
         systemctl = shutil.which("systemctl") or "systemctl"

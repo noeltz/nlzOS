@@ -6,7 +6,7 @@ from types import SimpleNamespace
 import unittest
 
 from install.package_manifest import ManifestError, inspect_manifest, selected_packages
-from install.package_plan import PlanError, plan_packages
+from install.package_plan import plan_packages
 from install.sources import load_sources
 
 
@@ -69,13 +69,13 @@ class PackageManifestTests(unittest.TestCase):
         self.assertIn("brave-origin", plan.missing)
         self.assertIn("docker", plan.missing)
         self.assertIn("zed", plan.unknown)
-        with self.assertRaises(PlanError):
+        with self.assertRaises(ManifestError):
             plan_packages(manifest, {"not-a-profile"}, query)
 
     def test_inventory_helper_rejects_unknown_profile_before_querying(self):
         manifest = inspect_manifest(MANIFEST, self.sources)
         calls = []
-        with self.assertRaises(PlanError):
+        with self.assertRaises(ManifestError):
             plan_packages(manifest, {"not-a-profile"}, lambda name: calls.append(name))
         self.assertEqual(calls, [])
 

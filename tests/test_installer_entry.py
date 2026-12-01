@@ -19,6 +19,15 @@ import main as installer_main
 
 
 class InstallerEntryTests(unittest.TestCase):
+    def test_noninteractive_system_setup_stops_without_prompt_or_commands(self):
+        with patch("builtins.input") as prompt, patch("main.subprocess.run") as run, \
+             redirect_stdout(io.StringIO()) as output, redirect_stderr(io.StringIO()) as errors:
+            self.assertEqual(installer_main._finish_system(ROOT, terminal=False), 7)
+        prompt.assert_not_called()
+        run.assert_not_called()
+        self.assertEqual(output.getvalue(), "")
+        self.assertIn("Greeter setup needs an interactive terminal", errors.getvalue())
+
     def test_module_boundaries_and_default_finish_order(self):
         config = SimpleNamespace(user="owner", profiles=frozenset())
         events = []
@@ -28,14 +37,16 @@ class InstallerEntryTests(unittest.TestCase):
              patch("main.platform.freedesktop_os_release", return_value={"ID": "opensuse-tumbleweed"}), \
              patch("main._configure_session", side_effect=lambda: events.append("session") or "ok"), \
              patch("main.prepare_greetd", side_effect=lambda *a, **k: events.append("system") or "ok"), \
-             patch("main.sys.stdin.isatty", return_value=False), redirect_stdout(io.StringIO()):
+             patch("main.sys.stdin.isatty", return_value=True), \
+             redirect_stdout(io.StringIO()) as output, patch("builtins.input", return_value="no"):
+            output.isatty = lambda: True
             self.assertEqual(installer_main.main(["--module", "session"]), 0)
             self.assertEqual(events, ["session"])
             events.clear()
             self.assertEqual(installer_main.main(["--module", "system"]), 0)
             self.assertEqual(events, ["system"])
             events.clear()
-            self.assertEqual(installer_main._finish_desktop(ROOT, terminal=False), 0)
+            self.assertEqual(installer_main._finish_desktop(ROOT, terminal=True), 0)
             self.assertEqual(events, ["session", "system"])
 
     def test_unsupported_host_stops_before_module_work(self):
