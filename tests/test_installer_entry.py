@@ -1,4 +1,4 @@
-"""Exercise the Bash gate and the currently non-mutating CLI boundary."""
+"""Exercise the Bash gate and installer orchestration boundary."""
 
 from contextlib import redirect_stderr, redirect_stdout
 import io
@@ -16,12 +16,56 @@ ROOT = Path(__file__).resolve().parents[1]
 ENTRY = ROOT / "install" / "install.sh"
 sys.path.insert(0, str(ROOT / "install"))
 import main as installer_main
-from evidence import BasicEvidence
-from storage_discovery import StorageEvidence
-from snapshots import SnapshotEvidence
 
 
 class InstallerEntryTests(unittest.TestCase):
+    def test_module_boundaries_and_default_finish_order(self):
+        config = SimpleNamespace(user="owner", profiles=frozenset())
+        events = []
+        with patch("main.load_config", return_value=config), \
+             patch("main.platform.system", return_value="Linux"), \
+             patch("main.platform.machine", return_value="x86_64"), \
+             patch("main.platform.freedesktop_os_release", return_value={"ID": "opensuse-tumbleweed"}), \
+             patch("main._configure_session", side_effect=lambda: events.append("session") or "ok"), \
+             patch("main.prepare_greetd", side_effect=lambda *a, **k: events.append("system") or "ok"), \
+             patch("main.sys.stdin.isatty", return_value=False), redirect_stdout(io.StringIO()):
+            self.assertEqual(installer_main.main(["--module", "session"]), 0)
+            self.assertEqual(events, ["session"])
+            events.clear()
+            self.assertEqual(installer_main.main(["--module", "system"]), 0)
+            self.assertEqual(events, ["system"])
+            events.clear()
+            self.assertEqual(installer_main._finish_desktop(ROOT, terminal=False), 0)
+            self.assertEqual(events, ["session", "system"])
+
+    def test_unsupported_host_stops_before_module_work(self):
+        with patch("main.load_config", return_value=SimpleNamespace()), \
+             patch("main.platform.machine", return_value="aarch64"), \
+             patch("main._configure_session") as session, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(installer_main.main(["--module", "session"]), 3)
+            session.assert_not_called()
+            self.assertIn("openSUSE Tumbleweed on x86_64", err.getvalue())
+
+    def test_repository_failure_is_reported(self):
+        failure = SimpleNamespace(alias="example", state="blocked", detail="conflicting URL")
+        with patch("main.load_config", return_value=SimpleNamespace(profiles=frozenset())), \
+             patch("main.platform.system", return_value="Linux"), \
+             patch("main.platform.machine", return_value="x86_64"), \
+             patch("main.platform.freedesktop_os_release", return_value={"ID": "opensuse-tumbleweed"}), \
+             patch("main.load_sources", return_value=(SimpleNamespace(name="example"),)), \
+             patch("main.inspect_manifest"), \
+             patch("main._selected_external_sources", return_value={"example"}), \
+             patch("main.shutil.which", return_value="/bin/tool"), \
+             patch("main.sys.stdin.isatty", return_value=True), \
+             patch("main.sys.stdout.isatty", return_value=True), \
+             patch("main.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="")), \
+             patch("main.parse_repository_table", return_value=()), \
+             patch("main.reconcile_repositories", return_value=(failure,)), \
+             patch("main.run_package_module") as packages, redirect_stderr(io.StringIO()) as err:
+            self.assertEqual(installer_main.main(["--module", "packages"]), 3)
+            self.assertIn("example (blocked): conflicting URL", err.getvalue())
+            packages.assert_not_called()
+
     def test_missing_or_unusable_python_fails_before_parsing_config(self):
         with tempfile.TemporaryDirectory() as directory:
             env = dict(os.environ, PATH=directory)
@@ -45,13 +89,13 @@ class InstallerEntryTests(unittest.TestCase):
                 capture_output=True, text=True, check=False,
             )
         self.assertEqual(result.returncode, 0)
-        self.assertIn("every listed profile", result.stdout)
+        self.assertIn("Base is always included", " ".join(result.stdout.split()))
 
     def test_personal_tools_flag_requires_user_config_module(self):
         with redirect_stderr(io.StringIO()) as output:
             result = installer_main.main(["--include-personal-tools", "--module", "session"])
         self.assertEqual(result, 2)
-        self.assertIn("only with --module user-config", output.getvalue())
+        self.assertIn("valid only with user-config/default flow", output.getvalue())
 
     def test_base_profile_contains_brave_without_per_install_flag(self):
         root = Path(__file__).resolve().parents[1]
@@ -96,74 +140,6 @@ class InstallerEntryTests(unittest.TestCase):
         self.assertIn("The packages module requires zypper and sudo", output.getvalue())
         self.assertEqual(inventory.getvalue(), "")
 
-    def test_partial_preflight_reports_unknown_and_still_stops(self):
-        evidence = BasicEvidence("x86_64", True, None, None, None, True)
-        with patch("main.os.getuid", return_value=1000), \
-             patch("config.pwd.getpwuid") as account, \
-             patch("main.collect_basic", return_value=evidence), \
-             patch("main.collect_storage", return_value=StorageEvidence(None, None, [], None, None)), \
-             patch("main.collect_snapshots", return_value=SnapshotEvidence(None, None, None, None, None, None, None, None)), \
-             redirect_stdout(io.StringIO()) as output, \
-             redirect_stderr(io.StringIO()):
-            account.return_value.pw_name = "owner"
-            result = installer_main.main(["--module", "preflight"])
-        self.assertEqual(result, 3)
-        self.assertIn("Preflight evidence", output.getvalue())
-        self.assertIn("UEFI: unknown", output.getvalue())
-        self.assertIn("current namespace", output.getvalue())
-
-    def test_preflight_does_not_duplicate_zypper_signature_verification(self):
-        evidence = BasicEvidence("x86_64", False, True, "systemd-boot", False, True)
-        storage = StorageEvidence("/dev/root", "/dev/root", [], [], [], {}, {})
-        snapshots = SnapshotEvidence(1, True, True, True, True, True, True, True)
-        session = MagicMock(terminal=True)
-        session.authorize.return_value = True
-        with patch("main.os.getuid", return_value=1000), \
-             patch("config.pwd.getpwuid") as account, \
-             patch("main.collect_basic", return_value=evidence), \
-             patch("main.PrivilegeSession", return_value=session), \
-             patch("main.collect_storage", return_value=storage), \
-             patch("main.classify_storage", return_value=True), \
-             patch("main.collect_snapshots", return_value=snapshots), \
-             patch("main.collect_network") as network, \
-             patch("main.shutil.which", return_value="/usr/bin/tool"), \
-             redirect_stdout(io.StringIO()) as output, \
-             redirect_stderr(io.StringIO()):
-            account.return_value.pw_name = "owner"
-            network.return_value.networkmanager_active = True
-            network.return_value.source_reachability = {
-                "dux-dms": True, "dux-repo": True, "brave-origin": False,
-            }
-            result = installer_main.main(["--module", "preflight"])
-        self.assertEqual(result, 0)
-        self.assertIn("Required baseline, network and installer prerequisites: ready", output.getvalue())
-
-    def test_preflight_reachability_does_not_download_source_keys(self):
-        evidence = BasicEvidence("x86_64", False, True, "systemd-boot", False, True)
-        storage = StorageEvidence("/dev/root", "/dev/root", [], [], [], {}, {})
-        snapshots = SnapshotEvidence(1, True, True, True, True, True, True, True)
-        session = MagicMock(terminal=True)
-        session.authorize.return_value = True
-        with patch("main.os.getuid", return_value=1000), \
-             patch("config.pwd.getpwuid") as account, \
-             patch("main.collect_basic", return_value=evidence), \
-             patch("main.PrivilegeSession", return_value=session), \
-             patch("main.collect_storage", return_value=storage), \
-             patch("main.classify_storage", return_value=True), \
-             patch("main.collect_snapshots", return_value=snapshots), \
-             patch("main.collect_network") as network, \
-             patch("main.shutil.which", return_value="/usr/bin/tool"), \
-             redirect_stdout(io.StringIO()) as output, \
-             redirect_stderr(io.StringIO()):
-            account.return_value.pw_name = "owner"
-            network.return_value.networkmanager_active = True
-            network.return_value.source_reachability = {
-                "dux-dms": True, "dux-repo": True, "brave-origin": False,
-            }
-            result = installer_main.main(["--module", "preflight"])
-        self.assertEqual(result, 0)
-        self.assertIn("brave-origin HTTPS metadata reachable: no", output.getvalue())
-
     def test_user_config_stops_until_package_module_is_verified(self):
         with patch("main.os.getuid", return_value=os.getuid() or 1000), \
              patch("config.pwd.getpwuid") as account, \
@@ -176,29 +152,6 @@ class InstallerEntryTests(unittest.TestCase):
         self.assertIn("User configuration unavailable:", output.getvalue())
         self.assertNotIn("system setup", output.getvalue().lower())
 
-    def test_host_preflight_asks_for_terminal_authorization(self):
-        evidence = BasicEvidence("x86_64", False, True, None, None, True)
-        session = MagicMock(terminal=True)
-        session.authorize.return_value = True
-        with patch("main.os.getuid", return_value=1000), \
-             patch("config.pwd.getpwuid") as account, \
-             patch("main.collect_basic", return_value=evidence), \
-             patch("main.PrivilegeSession", return_value=session), \
-             patch("main.collect_storage", return_value=StorageEvidence(None, None, [], None, None)), \
-             patch("main.classify_storage", return_value=None), \
-             patch("main.collect_snapshots", return_value=SnapshotEvidence(None, None, None, None, None, None, None, None)), \
-             patch("main.collect_network") as network, \
-             redirect_stdout(io.StringIO()) as output, \
-             redirect_stderr(io.StringIO()):
-            account.return_value.pw_name = "owner"
-            network.return_value.networkmanager_active = None
-            network.return_value.source_reachability = {"dux-dms": None, "dux-repo": None, "brave-origin": None}
-            result = installer_main.main(["--module", "preflight"])
-        self.assertEqual(result, 3)
-        session.authorize.assert_called_once_with()
-        self.assertIn("sudo authorization: yes", output.getvalue())
-        self.assertIn("read-only preflight checks use sudo", output.getvalue())
-
     def test_invalid_configuration_fails_before_module_work(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "invalid.toml"
@@ -210,6 +163,40 @@ class InstallerEntryTests(unittest.TestCase):
                 result = installer_main.main(["--config", str(path)])
         self.assertEqual(result, 2)
         self.assertIn("Unknown configuration keys", output.getvalue())
+
+    def test_package_outcome_controls_default_flow(self):
+        for code in (0, 3, 6, 7):
+            events = []
+            with self.subTest(code=code), \
+                 patch("main.load_config", return_value=SimpleNamespace(user="owner", profiles=frozenset())), \
+                 patch("main.load_sources", return_value=()), \
+                 patch("main.inspect_manifest"), \
+                 patch("main._selected_external_sources", return_value=set()), \
+                 patch("main.shutil.which", return_value="/usr/bin/tool"), \
+                 patch("main.sys.stdin.isatty", return_value=True), \
+                 patch("main.sys.stdout", new_callable=io.StringIO) as output, \
+                 patch("main.subprocess.run", return_value=SimpleNamespace(returncode=0, stdout="")), \
+                 patch("main.parse_repository_table", return_value=()), \
+                 patch("main.reconcile_repositories", return_value=()), \
+                 patch("main.run_package_module", side_effect=lambda *a, **k: events.append("packages") or SimpleNamespace(exit_code=code, messages=())), \
+                 patch("main.install_onlyoffice", side_effect=lambda: events.append("office") or (True, "ok")) as office, \
+                 patch("main._configure_user", side_effect=lambda *a, **k: events.append("user") or "complete") as user, \
+                 patch("main._configure_session", side_effect=lambda: events.append("session") or "ok"), \
+                 patch("main.prepare_greetd", side_effect=lambda *a, **k: events.append("system") or "ok"), \
+                 patch("builtins.input", return_value="no"):
+                output.isatty = lambda: True
+                self.assertEqual(installer_main.main([]), code)
+                self.assertEqual(office.called, code == 0)
+                self.assertEqual(user.called, code == 0)
+                self.assertEqual(events, ["packages", "office", "user", "session", "system"] if code == 0 else ["packages"])
+
+    def test_user_source_is_not_prepared_before_base_verification(self):
+        config = SimpleNamespace(user="owner", profiles=frozenset())
+        with patch("main._required_base_installed", return_value=(False, ["missing"])), \
+             patch("main.prepare_dotfiles_source") as source:
+            with self.assertRaises(installer_main.UserConfigError):
+                installer_main._configure_user(ROOT, config)
+            source.assert_not_called()
 
 
 if __name__ == "__main__":

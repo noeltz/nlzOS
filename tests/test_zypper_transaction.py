@@ -1,53 +1,62 @@
-"""The Zypper plan accepts dependencies only from selected/official repos."""
-
 from types import SimpleNamespace
 import unittest
 
-from install.zypper_transaction import PackageRequest, preview_transaction
-
-
-def xml(*solvables):
-    rows = "".join(
-        f'<solvable name="{name}" edition="1-1" arch="x86_64" repository="{repo}"/>'
-        for name, repo in solvables
-    )
-    return f'<stream><install-summary><to-install>{rows}</to-install></install-summary></stream>'
+from install.zypper_transaction import PackageRequest, TransactionError, _command, install_transaction
 
 
 class ZypperTransactionTests(unittest.TestCase):
-    def test_dependency_from_listed_package_repository_is_allowed(self):
-        result = preview_transaction(
-            (PackageRequest("brave-origin", "brave-origin"),),
-            {"download.opensuse.org-oss", "brave-origin", "dux-repo"},
-            {"download.opensuse.org-oss"},
-            dependency_repositories={"brave-origin"},
-            repository_aliases={}, zypper="zypper", sudo="sudo",
-            run=lambda *_args, **_kwargs: SimpleNamespace(
-                returncode=0,
-                stdout=xml(("brave-origin", "brave-origin"),
-                           ("brave-keyring", "brave-origin"),
-                           ("glibc", "download.opensuse.org-oss")),
-                stderr=""),
-        )
-        self.assertEqual(result.blocked, ())
-        self.assertEqual({rpm.name for rpm in result.install},
-                         {"brave-origin", "brave-keyring", "glibc"})
+    def test_command_routes_official_and_external_requests_without_policy_flags(self):
+        command = _command((PackageRequest("firefox", None), PackageRequest("brave", "brave-origin")),
+                           zypper="zypper", sudo="sudo", official_repositories=("download.opensuse.org-oss",))
+        self.assertEqual(command, ("sudo", "--", "zypper", "--no-color", "--no-refresh", "install",
+                                   "--from", "download.opensuse.org-oss", "firefox", "brave-origin:brave"))
+        self.assertFalse(any(flag in command for flag in ("--xmlout", "--non-interactive", "--dry-run",
+                                                          "--no-allow-vendor-change", "--no-allow-name-change",
+                                                          "--no-allow-arch-change", "--no-allow-downgrade")))
 
-    def test_dependency_from_unselected_third_party_repository_is_blocked(self):
-        result = preview_transaction(
-            (PackageRequest("brave-origin", "brave-origin"),),
-            {"download.opensuse.org-oss", "brave-origin", "dux-repo"},
-            {"download.opensuse.org-oss"},
-            dependency_repositories={"brave-origin"},
-            repository_aliases={}, zypper="zypper", sudo="sudo",
-            run=lambda *_args, **_kwargs: SimpleNamespace(
-                returncode=0,
-                stdout=xml(("brave-origin", "brave-origin"),
-                           ("unrelated-helper", "dux-repo")),
-                stderr=""),
-        )
-        self.assertTrue(any("not used by the selected package lists" in item
-                            for item in result.blocked))
+    def test_interactive_transaction_executes_native_command_and_verifies(self):
+        calls = []
+        def run(command, **kwargs):
+            calls.append((command, kwargs))
+            return SimpleNamespace(returncode=0)
+        states = iter((False, True))
+        result = install_transaction((PackageRequest("firefox", None),), {"oss"}, {"oss"},
+                                     installed=lambda _name: next(states), terminal=True,
+                                     run=run, zypper="zypper", sudo="sudo")
+        self.assertEqual(result.exit_code, 0)
+        self.assertEqual(result.verified, ("firefox",))
+        self.assertEqual(calls[0][1], {"check": False})
+        self.assertIn("--from", calls[0][0])
+
+    def test_requires_terminal_and_valid_request(self):
+        with self.assertRaises(TransactionError):
+            install_transaction((PackageRequest("firefox", None),), {"oss"}, {"oss"},
+                                installed=lambda _name: False, terminal=False, run=lambda *_a, **_k: self.fail())
+        with self.assertRaises(TransactionError):
+            install_transaction((PackageRequest("bad", "unapproved"),), {"oss"}, {"oss"},
+                                installed=lambda _name: False, terminal=True, run=lambda *_a, **_k: self.fail())
+
+    def test_declined_native_confirmation_is_not_success(self):
+        states = iter((False, False))
+        result = install_transaction((PackageRequest("firefox", None),), {"oss"}, {"oss"},
+                                     installed=lambda _name: next(states), terminal=True,
+                                     run=lambda *_a, **_k: SimpleNamespace(returncode=0),
+                                     zypper="zypper", sudo="sudo")
+        self.assertEqual(result.exit_code, 6)
+        self.assertEqual(result.unresolved, ("firefox",))
+
+    def test_unknown_post_transaction_state_is_not_called_cancellation(self):
+        states = iter((False, None))
+        result = install_transaction((PackageRequest("firefox", None),), {"oss"}, {"oss"},
+                                     installed=lambda _name: next(states), terminal=True,
+                                     run=lambda *_a, **_k: SimpleNamespace(returncode=0),
+                                     zypper="zypper", sudo="sudo")
+        self.assertEqual(result.exit_code, 5)
+
+    def test_official_repositories_must_be_approved(self):
+        with self.assertRaises(TransactionError):
+            install_transaction((PackageRequest("firefox", None),), set(), {"oss"},
+                                installed=lambda _name: False, terminal=True)
 
 
 if __name__ == "__main__":

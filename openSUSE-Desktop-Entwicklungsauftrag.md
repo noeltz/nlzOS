@@ -1,6 +1,21 @@
 # nlzOS – Entwicklungs- und Betriebsauftrag für den openSUSE-Tumbleweed-Desktop
 
-**Fassung 1.60 · 30. November 2026 · Entwicklungsauftrag für Projektinhaber und Codex**
+**Fassung 1.60 · 30. November 2026 · historische Bezugsfassung mit nachstehender vorrangiger Policy**
+
+## Vorrangige neue Vereinbarung – verbindlich
+
+Diese Vereinbarung ersetzt sämtliche widersprechenden Aussagen der historischen Fassung unten, insbesondere in INST-01 bis INST-03, den Paketquellen-/Transaktionsregeln, der Dotfile-Konfliktregel und den Abnahme- und Arbeitspaketbeschreibungen. Frühere Rezepte, Prüfungen und Erfolge bleiben ausschließlich als historische oder optionale Referenz erhalten.
+
+1. nlzOS setzt ein bereits funktionierendes openSUSE Tumbleweed voraus. Keine Installer-Sperre für Firmware-/Bootpfad, unverschlüsselten Speicher, Btrfs, Snapper, Snapshot-Integration oder sonstiges Speicherlayout. Der Nutzer verantwortet geeignete Sicherung und Wiederherstellung; ein möglicher Snapshot-/Rollback-Test ist kein Installations-Gate.
+2. Die Eingabe ist einfaches TOML: `schema_version = 1`, optional `user` (aufrufender Benutzer) und `profiles` als Liste aus `development`, `gaming`, `virtualization`; Base ist immer enthalten. Keine alten `packman_essentials`- oder `flatpak_fallback`-Schalter als geltendes Schema verstehen. Paketlisten stehen in `packages/manifest.toml`.
+3. Zypper löst die Transaktion und zeigt seinen nativen interaktiven Plan samt Abhängigkeiten und etwaigen Entfernungen zur Bestätigung. Keine eigene Durchsetzung einer Herkunftsregel für den gelösten Plan und kein eigenes Entfernungsverbot. Direkte Quellzuordnung und Repository-Abgleich sind davon zu unterscheiden. GPG-Prüfungen, native Key-Prompts sowie Repository- und Dateikonfliktprüfungen bleiben bestehen; der Nutzer prüft den vollständigen Plan.
+4. Dotfiles werden einmal initial angewendet. Normale Wiederholung oder neue Revision überschreibt danach keine Benutzerdateien automatisch. Nur ausdrückliches `--reapply-user-config` fordert erneutes Anwenden an; abweichende Ziele sind zuvor erneut zu sichern. Unterbrochene Anwendung darf mit erhaltener Sicherung fortgesetzt werden. Persönliche Werkzeuge bleiben gesondertes Opt-in.
+5. greetd wird als Standard-Login eingerichtet; ein sofortiger Start erfolgt nur nach ausdrücklichem Ja im Bestätigungsdialog, Standard ist Nein. Bei Nein/Enter bleibt der Start für den nächsten Boot vorgesehen.
+
+**Umsetzungs- und Abnahmestand:** Dies ist die vereinbarte Zielpolicy, keine Behauptung vollständiger oder geprüfter Umsetzung. Der aktuelle Checkout enthält in `install/main.py` eine fehlende schließende Klammer und ist so nicht startbar. Tatsächliche VM-/Hostprüfung des neuen Flows einschließlich GPG-/Konfliktfällen, Reapply-Sicherungen und greetd-Dialog steht aus. Frühere Hostbeobachtungen gelten nur für den damaligen Stand.
+
+## Historische Fassung 1.60 (bei Widerspruch überholt)
+
 
 **Projektstatus · Umsetzungsphase.** Codex arbeitet lokal auf dem vorhandenen Tumbleweed-Laptop. Sobald dort ein brauchbarer Stand läuft, kann Codex auf demselben Gerät das KVM-Labor für die Weiterentwicklung einrichten. Der Projektinhaber erprobt das separate Convertible später im Alltag. Codex arbeitet nach Abschnitt 15a. Der Projektinhaber führt die interaktiven Installerläufe aus. Codex prüft die Ergebnisse mit den vorhandenen Mitteln nach Abschnitt 16. Der bisherige Stand steht im [Projektstatus](nlzOS-Projektstatus.md).
 

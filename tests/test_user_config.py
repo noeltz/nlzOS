@@ -15,9 +15,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class UserConfigTests(unittest.TestCase):
-    def test_draft_binding_and_malformed_revision(self):
+    def test_ready_binding_and_malformed_revision(self):
         binding = load_dotfile_binding(ROOT / "config/dotfiles.toml")
-        self.assertEqual(binding.status, "draft")
+        self.assertEqual(binding.status, "ready")
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "binding.toml"
             path.write_text('schema_version = 1\nstatus = "ready"\nrepository = "https://github.com/noeltz/dotfiles.git"\nrevision = "abc"\n')
@@ -39,8 +39,7 @@ class UserConfigTests(unittest.TestCase):
             self.assertEqual(run_user_config(**kwargs), "complete")
             self.assertEqual(bootstrap.call_args.kwargs["expected_revision"], "a" * 40)
             bootstrap.return_value = "already-complete"
-            with self.assertRaisesRegex(UserConfigError, "subsequent"):
-                run_user_config(**kwargs)
+            self.assertEqual(run_user_config(**kwargs), "already-complete")
 
     def test_personal_tool_opt_in_is_forwarded_to_bootstrap(self):
         kwargs = dict(user="owner", home=Path("/home/owner"), config_home=Path("/home/owner/.config"),
@@ -48,10 +47,11 @@ class UserConfigTests(unittest.TestCase):
                       binding=DotfileBinding("https://github.com/noeltz/dotfiles.git", "a" * 40, "ready"),
                       components=ComponentManifest("ready", (), frozenset({"base"})), profiles={"base"},
                       query=lambda _: SimpleNamespace(state="installed"), packages_verified=True,
-                      include_personal_tools=True)
+                      include_personal_tools=True, reapply=True)
         with patch("install.user_config.run_initial_bootstrap", return_value="complete") as bootstrap:
             self.assertEqual(run_user_config(**kwargs), "complete")
         self.assertTrue(bootstrap.call_args.kwargs["include_personal_tools"])
+        self.assertTrue(bootstrap.call_args.kwargs["reapply"])
 
 
 if __name__ == "__main__":

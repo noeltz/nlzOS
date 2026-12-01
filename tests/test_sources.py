@@ -19,9 +19,29 @@ class SourceManifestTests(unittest.TestCase):
             sources["brave-origin"].base_url,
             "https://brave-browser-rpm-release.s3.brave.com/$basearch",
         )
+        self.assertEqual(sources["brave-origin"].key_url,
+                         "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc")
+        self.assertIsNone(sources["dux-dms"].key_url)
         self.assertEqual(set(vars(sources["brave-origin"])),
-                         {"name", "operator", "project", "base_url"})
+                         {"name", "operator", "project", "base_url", "key_url"})
         self.assertFalse(hasattr(sources["brave-origin"], "primary_packages"))
+
+    def test_optional_key_url_validation(self):
+        original = MANIFEST.read_text(encoding="utf-8")
+        key = 'key_url = "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc"'
+        cases = ('"http://example.com/key"', '"https:///key"', '"https://user@example.com/key"',
+                 '"https://example.com/key#fragment"', '"https://example.com/a b"', '""', '42')
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "sources.toml"
+            path.write_text(original.replace(key, ""), encoding="utf-8")
+            self.assertIsNone(load_sources(path)[-1].key_url)
+            for value in cases:
+                path.write_text(original.replace(key, f"key_url = {value}"), encoding="utf-8")
+                with self.subTest(value=value), self.assertRaises(SourceManifestError):
+                    load_sources(path)
+            path.write_text(original.replace(key, 'unknown = "value"'), encoding="utf-8")
+            with self.assertRaises(SourceManifestError):
+                load_sources(path)
 
     def test_rejects_bad_schema_urls_and_duplicate_repositories(self):
         original = MANIFEST.read_text(encoding="utf-8")

@@ -6,15 +6,13 @@ from typing import Callable
 from package_inventory import RpmInventory
 from package_manifest import PackageManifest, selected_packages
 from package_resolver import (
-    profile_repository_aliases,
-    repository_label_aliases,
+    official_aliases,
 )
 from repository_manager import RepositoryError, RepositoryRecord, source_uri_matches
 from zypper_transaction import (
     PackageRequest,
     TransactionError,
     install_transaction,
-    preview_transaction,
 )
 
 
@@ -46,17 +44,17 @@ def run_package_module(
         return PackageModuleResult(3, ("Package resolution requires an interactive terminal.",))
     try:
         listed = selected_packages(manifest, profiles)
-        official = tuple(record.alias for record in records
-                         if record.alias.startswith("download.opensuse.org-") and
-                         record.enabled and record.gpg_checked)
-        if not official:
-            raise RepositoryError("No enabled GPG-checked official Tumbleweed repositories are available.")
-        aliases = repository_label_aliases(records)
+        official = official_aliases(records)
+        # --from constrains requested packages, not their dependencies. Zypper
+        # can use any enabled repository to satisfy the latter.
+        unchecked = sorted(record.alias for record in records if record.enabled and not record.gpg_checked)
+        if unchecked:
+            raise RepositoryError("Enabled repositories have GPG checks off: " + ", ".join(unchecked))
         source_map = {source.name: source for source in sources}
         record_map = {record.alias: record for record in records}
-        used_external = profile_repository_aliases(listed, official, selected_external_repositories)
-        if used_external != selected_external_repositories:
-            missing = sorted(used_external - selected_external_repositories)
+        used_external = {source for _name, source in listed if source != "tumbleweed"}
+        missing = sorted(used_external - selected_external_repositories)
+        if missing:
             raise RepositoryError("Selected profile repositories were not refreshed: " + ", ".join(missing))
         for alias in used_external:
             source, record = source_map.get(alias), record_map.get(alias)
@@ -76,23 +74,7 @@ def run_package_module(
         if not requests:
             return PackageModuleResult(0, ("All listed packages are already installed.",))
 
-        progress("Preparing the Zypper plan for listed packages and their dependencies…")
-        preview = preview_transaction(
-            requests, approved, set(official), repository_aliases=aliases,
-            dependency_repositories=used_external, run=run, zypper=zypper, sudo=sudo,
-        )
-        if preview.blocked:
-            return PackageModuleResult(3, tuple(f"Package plan blocked: {finding}" for finding in preview.blocked),
-                                       requests)
-        listed_names = {request.name for request in requests}
-        planned_names = {rpm.name for rpm in preview.install}
-        missing_listed = sorted(listed_names - planned_names)
-        if missing_listed:
-            return PackageModuleResult(3, ("Listed packages missing from Zypper plan: " +
-                                           ", ".join(missing_listed),), requests)
-        messages = tuple(f"Planned: {rpm.name} {rpm.version} {rpm.architecture} from {rpm.repository}"
-                         for rpm in preview.install)
-        progress("Review the Zypper plan. No installation starts until you confirm it.")
+        progress("Review and confirm the native Zypper transaction when prompted…")
 
         def installed(name: str) -> bool | None:
             state = query(name).state
@@ -100,6 +82,8 @@ def run_package_module(
 
         transaction = install_transaction(requests, approved, set(official), installed=installed,
                                           terminal=terminal, run=run, zypper=zypper, sudo=sudo)
+        messages = tuple([*(f"Installed: {name}" for name in transaction.verified),
+                          *(f"Not installed: {name}" for name in transaction.unresolved)])
         return PackageModuleResult(transaction.exit_code, messages, requests,
                                    transaction.verified, transaction.unresolved)
     except (RepositoryError, TransactionError, OSError, ValueError) as exc:

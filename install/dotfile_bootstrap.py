@@ -11,6 +11,7 @@ import re
 import stat
 import subprocess
 import tempfile
+from types import SimpleNamespace
 from typing import Callable
 
 try:
@@ -126,7 +127,7 @@ def prepare_component_backups(manifest: ComponentManifest, profiles: set[str], q
 def apply_initial_components(manifest: ComponentManifest, profiles: set[str], query: Callable,
                              source: Path, home: Path, config_home: Path, backup_root: Path,
                              *, expected_revision: str, include_personal_tools: bool = False,
-                             report: Callable[[str], None] = print) -> tuple[Path, ...]:
+                              report: Callable[[str], None] = print, reapply: bool = False) -> tuple[Path, ...]:
     """Apply selected first-run files only after backing up every conflict.
 
     The caller must reuse the same backup_root for every retry and record
@@ -207,22 +208,22 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
 def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query: Callable,
                           source: Path, home: Path, config_home: Path, state_dir: Path,
                           user: str, *, expected_revision: str, include_personal_tools: bool = False,
-                          report: Callable[[str], None] = print) -> str:
+                          report: Callable[[str], None] = print, reapply: bool = False) -> str:
     """Perform one locked first bootstrap, or report its earlier completion."""
     if manifest.status != "ready" or not profiles.issubset(manifest.profiles):
         raise BackupError("Component manifest or selected profiles are not ready for bootstrap.")
     try:
-        targets = select_component_targets(manifest, profiles, query,
+        targets = select_component_targets(manifest, profiles, lambda _: SimpleNamespace(state="installed"),
                                            include_personal_tools=include_personal_tools)
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
     selection = hashlib.sha256("\n".join(sorted(map(str, targets))).encode("utf-8")).hexdigest()
-    with locked_bootstrap(state_dir, user, expected_revision, profiles, selection) as state:
+    with locked_bootstrap(state_dir, user, expected_revision, profiles, selection, reapply=reapply) as state:
         if state.complete:
             return "already-complete"
         backup_root = state_dir / "backups" / state.bootstrap_id
         apply_initial_components(manifest, profiles, query, source, home, config_home, backup_root,
                                  expected_revision=expected_revision,
-                                 include_personal_tools=include_personal_tools, report=report)
+                                 include_personal_tools=include_personal_tools, report=report, reapply=reapply)
         state.mark_complete()
         return "complete"

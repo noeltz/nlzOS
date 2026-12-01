@@ -17,12 +17,11 @@ class ConfigError(ValueError):
 @dataclass(frozen=True)
 class InstallConfig:
     user: str
-    packman_essentials: bool = False
-    flatpak_fallback: bool = True
+    profiles: frozenset[str] = frozenset()
 
 
 _ALLOWED_KEYS = frozenset(
-    {"schema_version", "user", "packman_essentials", "flatpak_fallback"}
+    {"schema_version", "user", "profiles"}
 )
 
 
@@ -51,11 +50,19 @@ def load_config(path: Path | None, *, real_uid: int) -> InstallConfig:
 
     if "user" in data and (type(data["user"]) is not str or data["user"] != login):
         raise ConfigError("user must be the account associated with the invoking real UID.")
-    for key in ("packman_essentials", "flatpak_fallback"):
-        if key in data and type(data[key]) is not bool:
-            raise ConfigError(f"{key} must be a TOML boolean.")
+    profiles = data.get("profiles", [])
+    if not isinstance(profiles, list) or any(type(profile) is not str for profile in profiles):
+        raise ConfigError("profiles must be an array of profile names.")
+    if len(profiles) != len(set(profiles)):
+        raise ConfigError("profiles must not contain duplicates.")
+    try:
+        from package_manifest import PROFILES
+    except ImportError:
+        from .package_manifest import PROFILES
+    unknown_profiles = set(profiles) - PROFILES
+    if unknown_profiles:
+        raise ConfigError(f"Unknown package profiles: {', '.join(sorted(unknown_profiles))}.")
     return InstallConfig(
         user=login,
-        packman_essentials=data.get("packman_essentials", False),
-        flatpak_fallback=data.get("flatpak_fallback", True),
+        profiles=frozenset(profiles),
     )

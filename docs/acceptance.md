@@ -1,5 +1,17 @@
 # Acceptance and development evidence
 
+## Simplified installer: laptop run, 2026-12-01
+
+The owner reports that the simplified installer ran through after recreating the Brave repository with its configured key URL. A subsequent RPM query confirmed `brave-origin-1.100.59-1`, `brave-keyring-1.19-1`, and `liberation-fonts-2.1.5-1.12` installed; the Brave repository definition has `gpgcheck=1` and the configured key URL. This records the laptop run, not verification of other profile combinations or machines.
+
+## Current policy and acceptance status
+
+The agreed target assumes a working Tumbleweed system, with no UEFI, encryption, Btrfs/Snapper or storage-layout baseline gate. Simple TOML selects optional profiles; Base is always included. The user reviews and confirms Zypper's native interactive plan, including removals and dependency origins, without custom origin/removal enforcement. GPG checks and repository and file conflict checks remain. Dotfiles apply once; an explicit `--reapply-user-config` requests a new backed-up application. Starting greetd is a separate confirmation defaulting to no.
+
+**Not accepted or verified for the current revision.** Real VM/host verification is pending, including package prompts, conflict handling, first apply and reapply backups, and greetd confirmation. The current `install/main.py` has a missing closing parenthesis and cannot start. Inspection shows direct package source routing and repository checks remain; these are distinct from custom enforcement of the solved transaction. Earlier host evidence below describes previous revisions only. Historical baseline gates, transaction-validator restrictions and automatic reapplication claims below are superseded wherever they conflict with this policy.
+
+## Historical evidence (superseded where inconsistent with current policy)
+
 ## AP-01: host inventory, 2026-11-30
 
 Status: **in progress**. The owner ran the read-only host inventory on the development laptop. No project installer, package transaction or system configuration change has been performed.
@@ -42,7 +54,7 @@ The installer retains the approved source URL/alias and package-assignment allow
 
 ## Shared profile package lists
 
-The four profile package lists are the desired package set. Base now contains `brave-origin`; there is no per-install Brave switch or separately listed `brave-keyring` package. Zypper resolves and displays transitive dependencies in the native dry-run plan. The transaction validator permits dependency packages from official repositories and from third-party repositories referenced by listed packages; unrelated third-party dependency sources are blocked. The Brave keyring package's upstream post-install updater remains a known effect if Zypper proposes that dependency. No package transaction was performed as part of this implementation.
+Historical note, superseded: Base contains `brave-origin` without a separate keyring entry. The former custom transaction-validator dependency-origin restriction is no longer policy. Review Zypper's native plan; a proposed Brave keyring dependency may run its upstream post-install updater. This simplification has not been verified by a real package transaction.
 
 ## AP-02: snapshot evidence
 
@@ -91,7 +103,7 @@ The four profile package lists are the desired package set. Base now contains `b
 
 ## Profile package lists
 
-The four profile package lists are the desired package set. Brave Origin is in Base, with no installer Boolean and no separately listed keyring package. Zypper resolves and displays transitive dependencies in the native dry-run plan. The transaction validator permits dependency packages from official repositories and from third-party repositories referenced by listed packages; unrelated third-party sources are blocked. The Brave keyring dependency may invoke its upstream post-install updater; the proposal remains visible in Zypper's plan. No package transaction was performed as part of this simplification.
+Historical duplicate, superseded by the current policy above: the native interactive Zypper plan, not a custom dependency-origin validator, is reviewed by the user. Brave Origin is in Base; a proposed keyring dependency may invoke its upstream updater. Real transaction verification of this revision is pending.
 
 ## AP-03: initial portable desktop configuration
 

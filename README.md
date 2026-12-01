@@ -10,16 +10,27 @@ From the nlzOS checkout, run this in a terminal as the desktop user:
 ./install/install.sh
 ```
 
-The installer checks the Tumbleweed UEFI, Btrfs/Snapper and unencrypted-storage baseline, refreshes the confirmed Dux repositories, previews one Zypper transaction, then continues through ONLYOFFICE, dotfiles, DMS session binding and greetd setup. Zypper and Flatpak show their normal confirmation prompts. The final prompt can start greetd immediately; declining leaves it enabled for the next boot.
+The agreed policy assumes an already working Tumbleweed installation; UEFI, Btrfs/Snapper, encryption and storage layout are not installation gates. Review Zypper's native interactive transaction plan, including removals and dependencies, before confirming. Repository GPG checks and configuration/file conflict checks remain required. The intended flow continues through ONLYOFFICE, dotfiles, DMS and greetd; the final start-greetd prompt defaults to no, leaving it enabled for the next boot.
+
+The revised installer ran through on the owner's Tumbleweed laptop, including installation of Brave Origin. Other machines and package combinations may resolve differently: review every repository key and Zypper transaction before approving them.
 
 Secure Boot may be enabled or disabled. Do not run as root.
 
 ## Resume a step
 
-Use `--module packages`, `--module user-config`, `--module session`, or `--module system` to repeat an individual step. The installer preserves existing user configuration before applying managed files, and preserves original greetd files alongside their nlzOS replacements.
+The intended individual steps are `--module packages`, `--module user-config`, `--module session`, and `--module system`. User dotfiles are applied once; subsequent normal runs leave them alone. To deliberately apply them again, use `--module user-config --reapply-user-config`; differing files must be backed up before replacement. A personal-tools opt-in after initial application likewise needs explicit reapplication. System-file conflicts and greetd backups remain subject to their own checks. These paths need verification on a real VM or host.
 
-Proton Pass CLI is an optional personal tool, not part of the Base installation. A normal user-configuration bootstrap does not deploy its installer wrapper. To opt in, run `./install/install.sh --module user-config --include-personal-tools`; this only applies the backed-up chezmoi wrapper at `~/.local/bin/install-proton-pass-cli` and does not install Proton Pass. Run the wrapper yourself when you want Proton's official installer to install into `~/.local/bin`.
+Proton Pass CLI is an optional personal tool, not part of the Base installation. A normal user-configuration bootstrap does not deploy its installer wrapper. To opt in, run `./install/install.sh --module user-config --include-personal-tools --reapply-user-config`; this is intended only to apply the backed-up chezmoi wrapper at `~/.local/bin/install-proton-pass-cli` and does not install Proton Pass. Run the wrapper yourself when you want Proton's official installer to install into `~/.local/bin`.
 
-Brave Origin is in the shared Base package list. Edit `packages/manifest.toml` to change the desired package set. Review Zypper's native signing-key prompt and complete dependency plan in the terminal.
+Brave Origin is in the shared Base package list. Edit `packages/manifest.toml` to change package lists. Optional profiles can be selected with `--config PATH`, for example:
+
+```toml
+schema_version = 1
+profiles = ["development", "gaming"]
+```
+
+Base is always included; `virtualization` is another optional profile. Review Zypper's native signing-key prompt and complete transaction plan in the terminal. The installer does not impose a separate custom dependency-origin or removal policy; source routing and repository checks are separate.
+
+If an existing `brave-origin` repository was created without its key URL, the installer stops rather than changing it. Inspect `/etc/zypp/repos.d/brave-origin.repo` and add `gpgkey=https://brave-browser-rpm-release.s3.brave.com/brave-core.asc` to its `[brave-origin]` section using `sudoedit`, after confirming its existing URL and GPG settings. This specifies where to find the key; it does not establish trust. Check the full key fingerprint against an independently trusted Brave source at Zypper's prompt before accepting it. Do not ignore signature failures.
 
 Dux Search is enabled for Niri after the owner confirmed it works.

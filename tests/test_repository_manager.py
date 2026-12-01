@@ -58,6 +58,86 @@ class RepositoryManagerTests(unittest.TestCase):
         self.assertFalse(any("--gpgcheck-allow-unsigned" in command for command in calls))
         self.assertFalse(any("--gpg-auto-import-keys" in command for command in calls))
 
+    def test_keyed_add_uses_temporary_repo_and_inspects_before_refresh(self):
+        from pathlib import Path
+        source = SimpleNamespace(name=SOURCE.name, base_url=SOURCE.base_url,
+                                 key_url="https://example.invalid/key.asc")
+        import tempfile
+        directory = tempfile.TemporaryDirectory()
+        self.addCleanup(directory.cleanup)
+        calls, paths = [], []
+        def run(command, **kwargs):
+            calls.append(command)
+            if "addrepo" in command:
+                path = Path(command[-1])
+                paths.append(path)
+                content = path.read_text()
+                self.assertIn(f"baseurl={source.base_url}\n", content)
+                self.assertIn(f"gpgkey={source.key_url}\n", content)
+                self.assertIn("gpgcheck=1\n", content)
+                (Path(directory.name) / "added.repo").write_text(content)
+            if "repos" in command:
+                count = sum("repos" in c for c in calls)
+                return SimpleNamespace(returncode=0, stdout=repo_table(include_dux=count > 1))
+            return SimpleNamespace(returncode=0, stdout="")
+        result = reconcile_repositories((source,), terminal=True, run=run, zypper="zypper", sudo="sudo", repos_dir=directory.name)
+        self.assertEqual(result[0].state, "ready")
+        self.assertEqual([next((x for x in ("repos", "addrepo", "refresh") if x in c), None)
+                          for c in calls], ["repos", "addrepo", "repos", "refresh", "repos"])
+        self.assertFalse(paths[0].exists())
+
+    def test_existing_key_definitions_fail_closed(self):
+        import tempfile
+        from pathlib import Path
+        source = SimpleNamespace(name=SOURCE.name, base_url=SOURCE.base_url, key_url="https://example.invalid/key")
+        valid = f"[{source.name}]\nbaseurl={source.base_url}\nenabled=1\ngpgcheck=1\ngpgkey={source.key_url}\n"
+        with tempfile.TemporaryDirectory() as directory:
+            repo = Path(directory) / "one.repo"
+            for content in (valid.replace(f"gpgkey={source.key_url}\n", ""),
+                            valid.replace(source.key_url, "https://example.invalid/wrong"),
+                            valid + f"gpgkey={source.key_url}\n"):
+                repo.write_text(content)
+                calls = []
+                def run(command, **kwargs):
+                    calls.append(command)
+                    return SimpleNamespace(returncode=0, stdout=repo_table())
+                result = reconcile_repositories((source,), terminal=True, run=run, zypper="zypper", sudo="sudo", repos_dir=directory)
+                self.assertEqual(result[0].state, "blocked")
+                self.assertIn("manually repair", result[0].detail)
+                self.assertEqual(len(calls), 1)
+            repo.write_text(valid)
+            (Path(directory) / "two.repo").write_text(valid)
+            result = reconcile_repositories((source,), terminal=True, run=run, zypper="zypper", sudo="sudo", repos_dir=directory)
+            self.assertEqual(result[0].state, "blocked")
+            self.assertIn("ambiguous", result[0].detail)
+
+    def test_bad_post_add_state_never_refreshes(self):
+        calls = []
+        def run(command, **kwargs):
+            calls.append(command)
+            count = sum("repos" in c for c in calls)
+            return SimpleNamespace(returncode=0, stdout=repo_table(include_dux=count > 1, gpg="No"))
+        result = reconcile_repositories((SOURCE,), terminal=True, run=run, zypper="zypper", sudo="sudo")
+        self.assertEqual(result[0].state, "failed")
+        self.assertFalse(any("refresh" in c for c in calls))
+
+    def test_invalid_urls_and_duplicate_definitions_rejected_before_commands(self):
+        bad = [SimpleNamespace(name="other", base_url="http://example.invalid"),
+               SimpleNamespace(name="other", base_url=SOURCE.base_url, key_url="http://example.invalid/key"),
+               SimpleNamespace(name="other", base_url=SOURCE.base_url)]
+        for source in bad:
+            with self.subTest(source=source), self.assertRaises(RepositoryError):
+                reconcile_repositories((SOURCE, source), terminal=True,
+                                       run=lambda *_a, **_k: self.fail("unexpected command"),
+                                       zypper="zypper", sudo="sudo")
+
+    def test_duplicate_existing_uri_is_blocked(self):
+        def run(command, **kwargs):
+            return SimpleNamespace(returncode=0, stdout=repo_table() +
+                                   f"3 | other | Other | Yes | Yes | Yes | {SOURCE.base_url}\n")
+        result = reconcile_repositories((SOURCE,), terminal=True, run=run, zypper="zypper", sudo="sudo")
+        self.assertEqual(result[0].state, "blocked")
+
     def test_repository_key_prompt_requires_interactive_terminal(self):
         with self.assertRaisesRegex(RepositoryError, "interactive terminal"):
             reconcile_repositories((SOURCE,), terminal=False, run=lambda *_a, **_k: None,

@@ -2,9 +2,18 @@
 
 **Stand vom 30. November 2026 · Bezugsfassung des Entwicklungsauftrags 1.60**
 
-Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den Umfang. **Erster realer Installerlauf und grafischer Start abgeschlossen:** Base-RPMs und ONLYOFFICE installiert, Dotfiles angewendet, DMS an Niri gebunden und greetd konfiguriert und aktiviert. Der Projektinhaber bestätigte den dunklen Greeter, die Anmeldung in Niri, die gestartete DMS-Shell und funktionierende Dux Search.
+Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den Umfang. Ein früherer Hostlauf installierte Base-RPMs und ONLYOFFICE und erreichte laut Projektinhaber Greeter, Niri, DMS und Dux Search. Dies ist historische Evidenz, keine Abnahme der neuen Policy oder des aktuellen Arbeitsstands. Realer VM-/Hostlauf und Prüfung der Änderungen stehen aus.
 
-## Geltende Entscheidungen
+## Neue verbindliche Policy und aktueller Befund
+
+- Ein funktionierendes Tumbleweed wird vorausgesetzt; Firmware-, Verschlüsselungs-, Btrfs-/Snapper- und Speicherlayout sind keine Installer-Baseline-Sperre. Ein Backup-/Rollback-Konzept bleibt Aufgabe des Nutzers.
+- Einfache TOML-Konfiguration mit optionaler `profiles`-Liste; Base ist immer enthalten. Zypper zeigt den nativen interaktiven Plan; keine eigene Durchsetzung von Herkunft transitiver Pakete oder Entfernungsverbot. GPG-Prüfungen und Konfliktprüfungen bleiben bestehen.
+- Dotfiles einmalig anwenden; erneute Übernahme nur explizit mit `--reapply-user-config`, vorher abweichende Dateien sichern. greetd-Start nur nach Bestätigung, Vorgabe Nein.
+- Der aktuelle Arbeitsstand ist nicht lauffähig: In `install/main.py` fehlt eine schließende Klammer. Zudem bleibt direkte Quellzuordnung für Paketanforderungen bestehen; GPG- und Repository-Konfliktprüfungen sind separat. Nicht als getestet oder abgeschlossen ausgeben.
+
+Die folgenden früheren Entscheidungen und Arbeitsschritte gelten bei Widerspruch als **historisch/überholt**, insbesondere Baseline-Gates, automatische Dotfile-Neuanwendung und eigene Transaktionsbeschränkungen.
+
+## Historische Entscheidungen (soweit nicht oben ersetzt)
 
 - Am 30. November 2026 hat der Projektinhaber Secure Boot für optional erklärt (E-27). Der Laptop meldet Secure Boot deaktiviert; dies ist kein Preflight-Abbruchgrund. Firmwareänderungen bleiben unter seiner Kontrolle.
 
@@ -46,7 +55,7 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 
 [Hersteller-Installation für openSUSE](https://duxlabs.dev/docs/dms/installation?distro=opensuse#opensuse--derivatives) · [DMS-Betrieb](https://duxlabs.dev/docs/dms/managing) · [Dux-Repo für openSUSE](https://duxlabs.dev/docs/repo/#opensuse) · [Dux Installer](https://duxlabs.dev/docs/duxinstall)
 
-## Aktuelle nächste Schritte
+## Historisch notierte nächste Schritte (soweit nicht oben ersetzt)
 
 - Vollständige AP-02-Preflight-Prüfung abschließen und auf dem Laptop erneut ausführen. Routine-Metadaten- und RPM-Signaturen prüft Zypper; der Installer setzt auf die Owner-bestätigte Quellenliste, GPG-aktivierte Repos und den sichtbaren nativen Key-Prompt. Host-Rerun und weitere Voraussetzungen bleiben ausstehend.
 - Bestehende Testfehler triagieren und beheben, insbesondere veraltete Erwartungen zum Manifeststatus, Preflight-Meldungen und Installer-Grenzen, bevor die nächste systemändernde Modulstrecke erweitert wird.

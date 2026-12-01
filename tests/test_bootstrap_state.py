@@ -29,6 +29,14 @@ class BootstrapStateTests(unittest.TestCase):
             with locked_bootstrap(state_dir, "owner", "b" * 40, {"base", "gaming"}) as state:
                 self.assertTrue(state.complete)
                 self.assertEqual(state.bootstrap_id, bootstrap_id)
+            with locked_bootstrap(state_dir, "owner", "b" * 40, {"base"}, reapply=True) as state:
+                new_id = state.bootstrap_id
+                self.assertNotEqual(new_id, bootstrap_id)
+                self.assertEqual(state.record["revision"], "b" * 40)
+            with locked_bootstrap(state_dir, "owner", "b" * 40, {"base"}, reapply=True) as state:
+                self.assertEqual(state.bootstrap_id, new_id)
+                self.assertFalse(state.complete)
+                state.mark_complete()
             self.assertEqual(stat.S_IMODE((state_dir / "dotfile-bootstrap.json").stat().st_mode), 0o600)
 
     def test_invalid_or_symlink_state_is_rejected(self):

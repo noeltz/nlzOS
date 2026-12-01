@@ -25,15 +25,15 @@ class InstallConfigTests(unittest.TestCase):
     def test_defaults_and_valid_config(self):
         self.assertEqual(load_config(None, real_uid=1000), InstallConfig(user="owner"))
         self.assertEqual(
-            self.from_toml('schema_version = 1\nuser = "owner"\npackman_essentials = true\nflatpak_fallback = false\n'),
-            InstallConfig(user="owner", packman_essentials=True, flatpak_fallback=False),
+            self.from_toml('schema_version = 1\nuser = "owner"\nprofiles = ["gaming"]\n'),
+            InstallConfig(user="owner", profiles=frozenset({"gaming"})),
         )
 
     def test_invalid_configs_are_rejected(self):
         examples = (
             "", 'schema_version = 2', 'schema_version = true',
             'schema_version = 1\n[section]\nvalue = 1',
-            'schema_version = 1\nflatpak_fallback = "false"',
+            'schema_version = 1\nprofiles = ["made-up"]',
             'schema_version = 1\nuser = "someone-else"',
             'schema_version = 1\nschema_version = 1',
         )
