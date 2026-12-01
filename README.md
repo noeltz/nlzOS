@@ -13,6 +13,9 @@ interactive terminal as your normal user, in a directory without a file named `i
 curl -fO https://noeltz.github.io/nlzOS/i && bash i
 ```
 
+The launcher downloads the current `main` branch on each run. It prints a
+command to rerun the same downloaded snapshot locally.
+
 If you prefer to work from a checkout, run this from the repository root:
 
 ```bash
@@ -31,9 +34,9 @@ Run as your normal user, not as root. Review Zypper's repository keys and
 proposed changes before approving. The final prompt to start greetd defaults
 to no, leaving it enabled for the next boot.
 
-For maintainers: `bash scripts/render-install-launcher.sh FULL_COMMIT` renders
-the short launcher for a published nlzOS commit. Publish it as `i` alongside
-`.nojekyll` at the root of `gh-pages`, then verify the published launcher.
+The short launcher lives at the root of `gh-pages` alongside `.nojekyll`.
+Installer updates only need a push to `main`; the launcher doesn't need to be
+republished unless the launcher itself changes.
 
 ## Resume a step
 
