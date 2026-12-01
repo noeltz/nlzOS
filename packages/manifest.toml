@@ -7,7 +7,7 @@ rpm = [
   "fastfetch", "fd", "MozillaFirefox", "fzf", "git", "git-delta", "gnome-keyring",
   "gpu-screen-recorder", "gpu-screen-recorder-gtk", "greetd", "gwenview",
   "hyperfine", "jq", "just", "kate", "kcalc", "kitty", "lazygit", "libcpptrace1", "mpv",
-  "neovim", "okular", "pipewire", "plasma6-systemmonitor", "polkit",
+  "neovim", "okular", "pipewire", "plasma6-systemmonitor", "plasma6-workspace", "polkit",
   "power-profiles-daemon", "procs", "ripgrep", "rsync", "sane-backends",
   "sdbootutil-snapper", "ShellCheck", "skanlite", "snapper-zypp-plugin", "starship",
   "system-config-printer", "tealdeer", "unzip", "wget", "wireplumber", "wl-clipboard",
@@ -17,6 +17,7 @@ rpm = [
 dux-dms = ["dms"]
 dux-repo = ["dux-greeter", "dux-search", "niri", "quickshell", "matugen"]
 brave-origin = ["brave-origin"]
+nlzOS-packages = ["qtengine"]
 
 [profiles.development]
 rpm = ["docker", "zed"]

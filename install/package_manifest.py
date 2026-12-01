@@ -8,7 +8,7 @@ import tomllib
 
 PROFILES = frozenset({"base", "development", "gaming", "virtualization"})
 PACKAGE = re.compile(r"[A-Za-z0-9][A-Za-z0-9+_.-]*\Z")
-SOURCE = re.compile(r"[a-z0-9][a-z0-9-]*\Z")
+SOURCE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]*\Z")
 
 
 class ManifestError(ValueError):

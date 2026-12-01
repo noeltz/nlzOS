@@ -18,3 +18,9 @@ operator = "Brave Software"
 project = "Brave Origin Release Channel"
 base_url = "https://brave-browser-rpm-release.s3.brave.com/$basearch"
 key_url = "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc"
+
+[sources.nlzOS-packages]
+operator = "openSUSE Build Service / nlzOS"
+project = "home:noeltz:nlzOS-packages"
+base_url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/openSUSE_Tumbleweed"
+priority = 120

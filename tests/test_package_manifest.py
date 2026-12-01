@@ -23,10 +23,12 @@ class PackageManifestTests(unittest.TestCase):
         manifest = inspect_manifest(MANIFEST, self.sources)
         requests = dict(selected_packages(manifest, set()))
         self.assertEqual(requests["MozillaFirefox"], "tumbleweed")
+        self.assertEqual(requests["plasma6-workspace"], "tumbleweed")
         self.assertEqual(requests["dms"], "dux-dms")
         self.assertEqual(requests["dux-greeter"], "dux-repo")
         self.assertEqual(requests["brave-origin"], "brave-origin")
         self.assertNotIn("brave-keyring", requests)
+        self.assertEqual(requests["qtengine"], "nlzOS-packages")
 
     def test_profiles_add_only_their_listed_packages(self):
         manifest = inspect_manifest(MANIFEST, self.sources)
@@ -79,7 +81,7 @@ class PackageManifestTests(unittest.TestCase):
         from install.package_resolver import profile_repository_aliases
         manifest = inspect_manifest(MANIFEST, self.sources)
         listed = selected_packages(manifest, set())
-        external = {"dux-dms", "dux-repo", "brave-origin"}
+        external = {"dux-dms", "dux-repo", "brave-origin", "nlzOS-packages"}
         official = ("download.opensuse.org-oss", "download.opensuse.org-non-oss",
                     "download.opensuse.org-tumbleweed")
         self.assertEqual(profile_repository_aliases(listed, official, external), external)

@@ -51,6 +51,78 @@ requires = ["dux-search"]
 reload = "niri-session"
 
 [[files]]
+source = "dot_config/niri/nlzos/input.kdl"
+target = "~/.config/niri/nlzos/input.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/niri/nlzos/layout.kdl"
+target = "~/.config/niri/nlzos/layout.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/niri/nlzos/windowrules.kdl"
+target = "~/.config/niri/nlzos/windowrules.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/niri/nlzos/binds/window-management.kdl"
+target = "~/.config/niri/nlzos/binds/window-management.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/niri/nlzos/binds/apps.kdl"
+target = "~/.config/niri/nlzos/binds/apps.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri", "kitty", "dolphin", "brave-origin", "kate"]
+reload = "niri-config-reload"
+
+[[files]]
+source = "dot_config/niri/nlzos/binds/dms.kdl"
+target = "~/.config/niri/nlzos/binds/dms.kdl"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["niri", "dms", "dux-search"]
+reload = "niri-config-reload"
+
+[[files]]
 source = "dot_config/niri/config.kdl"
 target = "~/.config/niri/config.kdl"
 activation = "base"
@@ -59,7 +131,7 @@ scope = "user"
 mode = "full"
 runtime_owner = "chezmoi"
 profile = "base"
-requires = ["niri", "dms", "kitty"]
+requires = ["niri"]
 reload = "niri-config-reload"
 
 [[files]]

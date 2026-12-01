@@ -34,3 +34,13 @@ Base is always included; `virtualization` is another optional profile. Review Zy
 If an existing `brave-origin` repository was created without its key URL, the installer stops rather than changing it. Inspect `/etc/zypp/repos.d/brave-origin.repo` and add `gpgkey=https://brave-browser-rpm-release.s3.brave.com/brave-core.asc` to its `[brave-origin]` section using `sudoedit`, after confirming its existing URL and GPG settings. This specifies where to find the key; it does not establish trust. Check the full key fingerprint against an independently trusted Brave source at Zypper's prompt before accepting it. Do not ignore signature failures.
 
 Dux Search is enabled for Niri after the owner confirmed it works.
+
+## QtEngine repository
+
+Base requests `qtengine` from the `nlzOS-packages` OBS repository for Tumbleweed x86_64 at priority `120`. Verify the full OBS project signing-key fingerprint independently before accepting Zypper's key prompt, and review the native Zypper transaction before approving it. The managed user environment selects `QT_QPA_PLATFORMTHEME=qtengine` for the nlzOS Niri desktop. This setting also reaches systemd user services in any other desktop session under the same account. Existing setups are not automatically reapplied. Log out and back in after applying the environment file so new apps and services pick up the setting.
+
+## Verify DMS after login
+
+After the first Niri login, run `dms doctor -jv` in a terminal in that graphical session. Review errors and warnings; informational results include optional features and do not by themselves require installation. The command checks its own process environment, so to verify what the running DMS service received, also inspect `systemctl --user show-environment` and, if necessary, the environment of the DMS service process. Check the DMS system-check screen and application menus as well.
+
+Base includes `plasma6-workspace`, which supplies `/etc/xdg/menus/plasma-applications.menu` on Tumbleweed. The managed user environment sets `XDG_MENU_PREFIX=plasma-` for systemd user services. Existing installations are not automatically reconfigured: use the explicit backed-up user-config reapply if desired, or update only the environment file after preserving local changes. Log out and back in for the new environment to reach services, or reload the user manager and restart DMS from an existing session. Review the Zypper transaction before installing any newly added Base package.

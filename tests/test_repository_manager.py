@@ -21,6 +21,32 @@ def repo_table(*, enabled="Yes", gpg="(r ) Yes", uri=SOURCE.base_url, include_du
 
 
 class RepositoryManagerTests(unittest.TestCase):
+    def test_priority_repository_add_and_conflict(self):
+        source = SimpleNamespace(name="nlzOS-packages", base_url="https://example.invalid/custom", priority=120)
+        header = "# | Alias | Name | Enabled | GPG Check | Refresh | Priority | URI\n"
+        official = "1 | oss | OSS | Yes | Yes | Yes | 99 | https://example.invalid/oss\n"
+        for existing_priority in (None, 99, 120):
+            with self.subTest(existing_priority=existing_priority):
+                calls = []
+
+                def run(command, **kwargs):
+                    calls.append(command)
+                    if "repos" not in command:
+                        return SimpleNamespace(returncode=0)
+                    self.assertIn("--priority", command)
+                    priority = 120 if any("addrepo" in c for c in calls) else existing_priority
+                    row = (f"2 | {source.name} | Custom | Yes | Yes | Yes | {priority} | {source.base_url}/\n"
+                           if priority is not None else "")
+                    return SimpleNamespace(returncode=0, stdout=header + official + row)
+
+                result = reconcile_repositories((source,), terminal=True, run=run, zypper="zypper", sudo="sudo")
+                self.assertEqual(result[0].state, "blocked" if existing_priority == 99 else "ready")
+                self.assertEqual(any("refresh" in c for c in calls), existing_priority != 99)
+                adds = [c for c in calls if "addrepo" in c]
+                self.assertEqual(len(adds), int(existing_priority is None))
+                if adds:
+                    self.assertEqual(adds[0][-4:], ("--priority", "120", source.base_url, source.name))
+
     def test_existing_repository_must_be_enabled_and_gpg_checked(self):
         calls = []
         def run(command, **kwargs):

@@ -14,7 +14,8 @@ MANIFEST = ROOT / "packages" / "sources.toml"
 class SourceManifestTests(unittest.TestCase):
     def test_loads_approved_repository_urls(self):
         sources = {source.name: source for source in load_sources(MANIFEST)}
-        self.assertEqual(set(sources), {"dux-dms", "dux-repo", "brave-origin"})
+        self.assertEqual(set(sources), {"dux-dms", "dux-repo", "brave-origin", "nlzOS-packages"})
+        self.assertEqual(sources["nlzOS-packages"].priority, 120)
         self.assertEqual(
             sources["brave-origin"].base_url,
             "https://brave-browser-rpm-release.s3.brave.com/$basearch",
@@ -23,7 +24,7 @@ class SourceManifestTests(unittest.TestCase):
                          "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc")
         self.assertIsNone(sources["dux-dms"].key_url)
         self.assertEqual(set(vars(sources["brave-origin"])),
-                         {"name", "operator", "project", "base_url", "key_url"})
+                         {"name", "operator", "project", "base_url", "key_url", "priority"})
         self.assertFalse(hasattr(sources["brave-origin"], "primary_packages"))
 
     def test_optional_key_url_validation(self):
@@ -34,7 +35,8 @@ class SourceManifestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "sources.toml"
             path.write_text(original.replace(key, ""), encoding="utf-8")
-            self.assertIsNone(load_sources(path)[-1].key_url)
+            self.assertIsNone(next(source for source in load_sources(path)
+                                   if source.name == "brave-origin").key_url)
             for value in cases:
                 path.write_text(original.replace(key, f"key_url = {value}"), encoding="utf-8")
                 with self.subTest(value=value), self.assertRaises(SourceManifestError):

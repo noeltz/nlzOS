@@ -18,10 +18,11 @@ class Source:
     project: str
     base_url: str
     key_url: str | None = None
+    priority: int | None = None
 
 
 _FIELDS = frozenset({"operator", "project", "base_url"})
-_OPTIONAL_FIELDS = frozenset({"key_url"})
+_OPTIONAL_FIELDS = frozenset({"key_url", "priority"})
 
 
 def _https_url(value: object) -> bool:
@@ -49,7 +50,7 @@ def load_sources(path: Path) -> tuple[Source, ...]:
     result = []
     projects, urls = set(), set()
     for name, item in records.items():
-        if (not re.fullmatch(r"[a-z0-9][a-z0-9-]*", name) or not isinstance(item, dict)
+        if (not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9-]*", name) or not isinstance(item, dict)
                 or not _FIELDS <= set(item) or set(item) - _FIELDS - _OPTIONAL_FIELDS):
             raise SourceManifestError(f"Invalid source definition: {name}.")
         if any(not isinstance(item[key], str) or not item[key].strip() for key in ("operator", "project")):
@@ -58,11 +59,15 @@ def load_sources(path: Path) -> tuple[Source, ...]:
             raise SourceManifestError(f"Invalid repository HTTPS URL: {name}.")
         if "key_url" in item and not _https_url(item["key_url"]):
             raise SourceManifestError(f"Invalid key HTTPS URL: {name}.")
+        priority = item.get("priority")
+        if "priority" in item and (type(priority) is not int or not 1 <= priority <= 2**31 - 1):
+            raise SourceManifestError(f"Invalid repository priority: {name}.")
         if item["base_url"].endswith("/") or urlsplit(item["base_url"]).query:
             raise SourceManifestError(f"Base URL must not end with a slash or contain a query: {name}.")
         if item["project"] in projects or item["base_url"] in urls:
             raise SourceManifestError(f"Duplicate project or base URL: {name}.")
         projects.add(item["project"])
         urls.add(item["base_url"])
-        result.append(Source(name, item["operator"], item["project"], item["base_url"], item.get("key_url")))
+        result.append(Source(name, item["operator"], item["project"], item["base_url"],
+                             item.get("key_url"), priority))
     return tuple(result)

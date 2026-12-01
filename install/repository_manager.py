@@ -27,6 +27,7 @@ class RepositoryRecord:
     gpg_checked: bool
     autorefresh: bool
     uri: str
+    priority: int | None = None
 
 
 @dataclass(frozen=True)
@@ -40,8 +41,11 @@ def parse_repository_table(output: str) -> tuple[RepositoryRecord, ...]:
     """Parse `zypper repos --uri` under the stable C-locale table format."""
     result: list[RepositoryRecord] = []
     seen: set[str] = set()
+    priority_column = None
     for line in output.splitlines():
         columns = [part.strip() for part in line.split("|")]
+        if columns[0] == "#" and "Priority" in columns:
+            priority_column = columns.index("Priority")
         if len(columns) < 7 or not columns[0].isdigit():
             continue
         alias, name, enabled, gpg, refresh, uri = columns[1], columns[2], columns[3], columns[4], columns[5], columns[-1]
@@ -55,6 +59,9 @@ def parse_repository_table(output: str) -> tuple[RepositoryRecord, ...]:
             gpg_checked=gpg.casefold().endswith("yes"),
             autorefresh=refresh.casefold() == "yes",
             uri=uri,
+            priority=(int(columns[priority_column]) if priority_column is not None
+                      and priority_column < len(columns) and columns[priority_column].isascii()
+                      and columns[priority_column].isdigit() else None),
         ))
     if not result:
         raise RepositoryError("Zypper returned no parseable repositories.")
@@ -62,6 +69,8 @@ def parse_repository_table(output: str) -> tuple[RepositoryRecord, ...]:
 
 
 def source_uri_matches(expected: str, observed: str) -> bool:
+    expected = expected.removesuffix("/")
+    observed = observed.removesuffix("/")
     if expected == observed:
         return True
     # libzypp may print the expanded architecture after substituting its
@@ -89,6 +98,9 @@ def _inspect(source, records: tuple[RepositoryRecord, ...]) -> tuple[str, str]:
         return "blocked", "The matching repository is disabled; resolve this repository conflict manually."
     if not record.gpg_checked:
         return "blocked", "The matching repository has package signature checks disabled."
+    priority = getattr(source, "priority", None)
+    if priority is not None and (not record.autorefresh or record.priority != priority):
+        return "blocked", f"The matching repository must have autorefresh enabled and priority {priority}."
     return "ready", "Matching enabled repository with GPG checks."
 
 
@@ -171,12 +183,18 @@ def reconcile_repositories(
         key_url = getattr(source, "key_url", None)
         if key_url is not None and not _valid_https(key_url):
             raise RepositoryError(f"Invalid key HTTPS URL: {source.name}.")
+        priority = getattr(source, "priority", None)
+        if priority is not None and (type(priority) is not int or not 1 <= priority <= 2**31 - 1):
+            raise RepositoryError(f"Invalid repository priority: {source.name}.")
         if any(source_uri_matches(source.base_url, other.base_url)
                or source_uri_matches(other.base_url, source.base_url)
                for other in sources[:index]):
             raise RepositoryError("The approved repository manifest contains duplicate URLs.")
 
-    listing = _capture((zypper_path, "--no-color", "--no-refresh", "repos", "--uri"), run)
+    list_command = (zypper_path, "--no-color", "--no-refresh", "repos", "--uri")
+    if any(getattr(source, "priority", None) is not None for source in sources):
+        list_command += ("--priority",)
+    listing = _capture(list_command, run)
     if listing.returncode != 0:
         raise RepositoryError("Cannot inspect current Zypper repositories.")
     records = parse_repository_table(listing.stdout)
@@ -198,6 +216,7 @@ def reconcile_repositories(
 
         if action == "add":
             key_url = getattr(source, "key_url", None)
+            priority = getattr(source, "priority", None)
             if key_url:
                 with tempfile.TemporaryDirectory() as directory:
                     # Zypper reads this file as the invoking privileged user.
@@ -206,15 +225,18 @@ def reconcile_repositories(
                     with open(path, "w", encoding="utf-8") as repo:
                         repo.write(f"[{source.name}]\nname={source.name}\nbaseurl={source.base_url}\n"
                                    f"enabled=1\nautorefresh=1\ngpgcheck=1\ngpgkey={key_url}\n")
+                        if priority is not None:
+                            repo.write(f"priority={priority}\n")
                     os.chmod(path, 0o644)
                     add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", path), check=False)
             else:
+                priority_args = ("--priority", str(priority)) if priority is not None else ()
                 add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", "--gpgcheck", "--refresh",
-                           source.base_url, source.name), check=False)
+                           *priority_args, source.base_url, source.name), check=False)
             if add.returncode != 0:
                 outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not add the repository."))
                 continue
-            updated = _capture((zypper_path, "--no-color", "--no-refresh", "repos", "--uri"), run)
+            updated = _capture(list_command, run)
             if updated.returncode != 0:
                 outcomes.append(RepositoryResult(source.name, "failed", "Cannot verify the repository after add."))
                 continue
@@ -233,7 +255,7 @@ def reconcile_repositories(
             outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not refresh the signed repository metadata."))
             continue
 
-        updated = _capture((zypper_path, "--no-color", "--no-refresh", "repos", "--uri"), run)
+        updated = _capture(list_command, run)
         if updated.returncode != 0:
             outcomes.append(RepositoryResult(source.name, "failed", "Cannot verify the repository after refresh."))
             continue
