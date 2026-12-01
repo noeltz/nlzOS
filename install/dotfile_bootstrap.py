@@ -92,7 +92,7 @@ def prepare_dotfile_backups(source: Path, home: Path, backup_root: Path,
             config.write_text("", encoding="utf-8")
             environment = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"),
                                XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
-                                NLZOS_PERSONAL_TOOLS="1")
+                               NLZOS_DESKTOP="1", NLZOS_PERSONAL_TOOLS="1")
             command = [
                 "chezmoi", "--source", str(source), "--destination", str(stage),
                 "--config", str(config), "--cache", str(root / "cache"),
@@ -158,7 +158,7 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
             config.write_text("", encoding="utf-8")
             env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"),
                        XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
-                                NLZOS_PERSONAL_TOOLS="1")
+                       NLZOS_DESKTOP="1", NLZOS_PERSONAL_TOOLS="1")
 
             def command(destination: Path, operation: str, *args: str):
                 argv = ["chezmoi", "--source", str(source), "--destination", str(destination),

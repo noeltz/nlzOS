@@ -45,6 +45,14 @@ class DesktopSourceTests(unittest.TestCase):
             components = load_component_manifest(project / "config/components.toml",
                                                  set(dict(selected_packages(packages, set(PROFILES)))), set(PROFILES))
             targets = select_component_targets(components, set(), lambda _: SimpleNamespace(state="installed"))
+            managed = subprocess.run(
+                ("chezmoi", "--source", str(DOTFILES), "--destination", str(destination),
+                 "--config", str(config), "managed"),
+                env=dict(environment, NLZOS_DESKTOP="0"), capture_output=True, text=True, check=True,
+            )
+            self.assertNotIn(".config/environment.d/60-nlzos.conf", managed.stdout.splitlines())
+            self.assertIn(".zshrc", managed.stdout.splitlines())
+            environment["NLZOS_DESKTOP"] = "1"
             for target in targets:
                 (destination / target).parent.mkdir(parents=True, exist_ok=True)
             result = subprocess.run(

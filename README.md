@@ -1,20 +1,34 @@
 # nlzOS
 
-nlzOS turns a prepared openSUSE Tumbleweed x86-64 minimal install into a Niri desktop with DMS, Dux Greeter, the base applications and the project's user configuration.
+nlzOS is a **post-setup installer**, not an operating system image. Install
+minimal openSUSE Tumbleweed x86-64 manually, boot into it, then use nlzOS to
+set up Niri, DMS, Dux Greeter, and the base applications.
 
 ## Install
 
-From the nlzOS checkout, run this in a terminal as the desktop user:
+The short-URL launcher is not published yet. For now, clone this repository,
+then run this from its checkout in an interactive terminal as the desktop user:
 
 ```bash
 ./install/install.sh
 ```
 
-The agreed policy assumes an already working Tumbleweed installation; UEFI, Btrfs/Snapper, encryption and storage layout are not installation gates. Review Zypper's native interactive transaction plan, including removals and dependencies, before confirming. Repository GPG checks and configuration/file conflict checks remain required. The intended flow continues through ONLYOFFICE, dotfiles, DMS and greetd; the final start-greetd prompt defaults to no, leaving it enabled for the next boot.
+## User settings
 
-The revised installer ran through on the owner's Tumbleweed laptop, including installation of Brave Origin. Other machines and package combinations may resolve differently: review every repository key and Zypper transaction before approving them.
+The installer initializes chezmoi from the latest `main` of the separate
+[dotfiles repository](https://github.com/noeltz/dotfiles) and applies selected
+defaults once. Later updates are managed with chezmoi. The same dotfiles can
+be used independently on other distributions; their README shows how to
+connect an existing chezmoi installation without applying anything.
 
-Secure Boot may be enabled or disabled. Do not run as root.
+Run as your normal user, not as root. Review Zypper's repository keys and
+proposed changes before approving. The final prompt to start greetd defaults
+to no, leaving it enabled for the next boot.
+
+For maintainers: `bash scripts/render-install-launcher.sh FULL_COMMIT` renders
+the short launcher for a published nlzOS commit. Publish it as `i` alongside
+`.nojekyll` at the root of `gh-pages`, then verify the Pages URL before adding
+it to the install instructions.
 
 ## Resume a step
 
