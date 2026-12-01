@@ -9,7 +9,7 @@ Der [Entwicklungsauftrag](openSUSE-Desktop-Entwicklungsauftrag.md) definiert den
 - Ein funktionierendes Tumbleweed wird vorausgesetzt; Firmware-, Verschlüsselungs-, Btrfs-/Snapper- und Speicherlayout sind keine Installer-Baseline-Sperre. Ein Backup-/Rollback-Konzept bleibt Aufgabe des Nutzers.
 - Einfache TOML-Konfiguration mit optionaler `profiles`-Liste; Base ist immer enthalten. Zypper zeigt den nativen interaktiven Plan; keine eigene Durchsetzung von Herkunft transitiver Pakete oder Entfernungsverbot. GPG-Prüfungen und Konfliktprüfungen bleiben bestehen.
 - Dotfiles einmalig anwenden; erneute Übernahme nur explizit mit `--reapply-user-config`, vorher abweichende Dateien sichern. greetd-Start nur nach Bestätigung, Vorgabe Nein.
-- Der aktuelle Arbeitsstand ist nicht lauffähig: In `install/main.py` fehlt eine schließende Klammer. Zudem bleibt direkte Quellzuordnung für Paketanforderungen bestehen; GPG- und Repository-Konfliktprüfungen sind separat. Nicht als getestet oder abgeschlossen ausgeben.
+- Nach Rückmeldung des Projektinhabers vom 1. Dezember 2026 funktioniert der Stand auf dem Entwicklungslaptop. Eine saubere VM-Neuinstallation und die Wiederherstellung sind damit nicht abgenommen. Der Installer verwendet für neue Dotfile-Anwendungen den aktuellen Stand von `main` und protokolliert den verwendeten Commit.
 
 Die folgenden früheren Entscheidungen und Arbeitsschritte gelten bei Widerspruch als **historisch/überholt**, insbesondere Baseline-Gates, automatische Dotfile-Neuanwendung und eigene Transaktionsbeschränkungen.
 

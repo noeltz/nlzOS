@@ -60,8 +60,8 @@ def _configure_user(project_root: Path, config, *, include_personal_tools: bool 
     ready, missing = _required_base_installed(packages)
     if not ready:
         raise UserConfigError("Required base packages are not installed: " + ", ".join(missing))
-    source = prepare_dotfiles_source(binding.repository, binding.revision,
-                                     data_home / "chezmoi", project_root)
+    source = lambda resume: prepare_dotfiles_source(binding.repository, binding.branch,
+                                                    data_home / "chezmoi", resume)
     return run_user_config(
         user=config.user, home=home, config_home=config_home,
         state_home=state_home, source=source, binding=binding,

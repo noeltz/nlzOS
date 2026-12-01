@@ -1,7 +1,8 @@
 """User configuration module orchestration for the initial dotfile bootstrap."""
 
+from contextlib import contextmanager
 from pathlib import Path
-import shutil
+import tempfile
 import subprocess
 from typing import Callable
 
@@ -25,66 +26,39 @@ class UserConfigError(RuntimeError):
     pass
 
 
-def prepare_dotfiles_source(repository: str, revision: str, destination: Path,
-                            project_root: Path) -> Path:
-    """Use the adjacent reviewed checkout or safely advance the managed checkout."""
-    local = project_root.parent / "dotfiles"
-    for candidate in (local, destination):
-        if candidate.is_dir():
-            try:
-                verify_dotfiles_checkout(candidate, revision)
-                return candidate
-            except BackupError:
-                if candidate == destination:
-                    git = shutil.which("git")
-                    if not git:
-                        raise UserConfigError("Git is required to update the bound dotfiles revision.")
-                    def run(*args, timeout=15):
-                        return subprocess.run((git, "-C", str(candidate), *args),
-                                              capture_output=True, text=True,
-                                              timeout=timeout, check=False)
-                    origin = run("remote", "get-url", "origin")
-                    status = run("status", "--porcelain=v1", "--untracked-files=all")
-                    if (origin.returncode != 0 or origin.stdout.strip() != repository or
-                            status.returncode != 0 or status.stdout):
-                        raise UserConfigError(
-                            f"The existing chezmoi checkout is not clean or does not match {repository}: {candidate}.")
-                    print(f"Updating managed dotfiles source to {revision[:12]}…", flush=True)
-                    fetched = run("fetch", "--no-tags", "origin", revision, timeout=120)
-                    if fetched.returncode != 0:
-                        raise UserConfigError(fetched.stderr.strip() or "Could not fetch the pinned dotfiles revision.")
-                    checked_out = run("checkout", "--detach", revision)
-                    if checked_out.returncode != 0:
-                        raise UserConfigError(checked_out.stderr.strip() or "Could not select the pinned dotfiles revision.")
-                    try:
-                        verify_dotfiles_checkout(candidate, revision)
-                    except BackupError as exc:
-                        raise UserConfigError(str(exc)) from exc
-                    return candidate
-    if destination.exists():
-        raise UserConfigError(f"Refusing to replace existing chezmoi data: {destination}.")
-    git = shutil.which("git")
-    if not git:
-        raise UserConfigError("Git is required to fetch the bound dotfiles revision.")
+@contextmanager
+def prepare_dotfiles_source(repository: str, branch: str, destination: Path, resume_revision: str | None = None):
+    """Fetch main without modifying any existing sync checkout."""
+    def git(*args):
+        result = subprocess.run(("git", *map(str, args)), capture_output=True,
+                                text=True, timeout=120, check=False)
+        if result.returncode:
+            raise UserConfigError(result.stderr.strip() or "Cannot prepare dotfiles checkout.")
+        return result.stdout.strip()
+
     try:
-        cloned = subprocess.run((git, "clone", "--no-checkout", repository, str(destination)),
-                                capture_output=True, text=True, timeout=120, check=False)
-        if cloned.returncode:
-            raise UserConfigError(cloned.stderr.strip() or "Could not clone the dotfiles repository.")
-        checked_out = subprocess.run((git, "-C", str(destination), "checkout", "--detach", revision),
-                                     capture_output=True, text=True, timeout=60, check=False)
-        if checked_out.returncode:
-            raise UserConfigError(checked_out.stderr.strip() or "The pinned dotfiles commit is unavailable remotely.")
-        verify_dotfiles_checkout(destination, revision)
-        return destination
-    except UserConfigError:
-        raise
-    except (OSError, subprocess.SubprocessError) as exc:
+        fresh = not destination.exists() and not destination.is_symlink()
+        if fresh:
+            destination.parent.mkdir(parents=True, exist_ok=True)
+        with tempfile.TemporaryDirectory(prefix=".nlzos-dotfiles-", dir=destination.parent if fresh else None) as temp:
+            checkout = Path(temp) / "source"
+            git("clone", "--single-branch", "--branch", branch, "--", repository, checkout)
+            if resume_revision is not None:
+                # A pending transaction must use the same content and backups.
+                git("-C", checkout, "merge-base", "--is-ancestor", resume_revision, f"origin/{branch}")
+                git("-C", checkout, "reset", "--hard", resume_revision)
+            revision = git("-C", checkout, "rev-parse", "HEAD")
+            verify_dotfiles_checkout(checkout, revision)
+            if fresh:
+                checkout.rename(destination)
+                checkout = destination
+            yield checkout, revision
+    except (OSError, subprocess.SubprocessError, BackupError) as exc:
         raise UserConfigError(f"Could not prepare the dotfiles checkout: {exc}") from exc
 
 
 def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Path,
-                    source: Path, binding: DotfileBinding, components: ComponentManifest,
+                    source: Callable, binding: DotfileBinding, components: ComponentManifest,
                     profiles: set[str], query: Callable, packages_verified: bool,
                     include_personal_tools: bool = False, reapply: bool = False) -> str:
     """Apply the first bound checkout after package and component prerequisites."""
@@ -95,15 +69,15 @@ def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Pat
     if type(reapply) is not bool:
         raise UserConfigError("Reapply selection must be a boolean.")
     if binding.status != "ready":
-        raise UserConfigError("The dotfiles source revision is not yet bound.")
+        raise UserConfigError("The dotfiles source branch is not ready.")
     if components.status != "ready":
         raise UserConfigError("The component manifest is incomplete.")
-    if not all(path.is_absolute() for path in (home, config_home, state_home, source)):
+    if not all(path.is_absolute() for path in (home, config_home, state_home)):
         raise UserConfigError("User configuration paths must be absolute.")
     try:
         result = run_initial_bootstrap(
             components, profiles, query, source, home, config_home, state_home / "nlz", user,
-            expected_revision=binding.revision, include_personal_tools=include_personal_tools, reapply=reapply,
+            include_personal_tools=include_personal_tools, reapply=reapply,
         )
     except (BackupError, BootstrapStateError) as exc:
         raise UserConfigError(str(exc)) from exc

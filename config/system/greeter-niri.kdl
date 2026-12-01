@@ -6,3 +6,7 @@ input {
         }
     }
 }
+
+hotkey-overlay {
+    skip-at-startup
+}

@@ -47,6 +47,20 @@ Base includes `plasma6-workspace`, which supplies `/etc/xdg/menus/plasma-applica
 
 ## Interactive shell
 
+After the first bootstrap, a fresh chezmoi checkout tracks `origin/main`
+starting at the latest fetched commit. To sync later, run `chezmoi update --apply=false`,
+review `chezmoi diff`, then run `chezmoi apply` (or name only the files you want).
+Review local changes before applying: ordinary chezmoi sync does not use the
+installer's backup mechanism. Installer reapplies fetch the latest `main` into an isolated checkout and do
+not move your sync branch. The bootstrap journal records the applied commit;
+a retry of an interrupted apply uses the original commit and backups. For older detached checkouts,
+reattach `main` only after checking that the checkout is clean and that the
+branch and detached commit agree.
+
+The Proton Pass wrapper is excluded from default chezmoi sync. To manage it
+explicitly outside the installer, set `NLZOS_PERSONAL_TOOLS=1` for the targeted
+chezmoi apply command.
+
 Kitty starts Zsh with Starship. The installer deploys the shell files and
 Sheldon RPM but does not fetch plugins. Run `~/.local/bin/nlzos-zsh-setup`
 explicitly after applying the dotfiles to enable the pinned autosuggestions

@@ -1,5 +1,5 @@
-# Bind the local, clean chezmoi source commit used by this installer revision.
+# Fetch the current dotfiles main branch for each new apply.
 schema_version = 1
 status = "ready"
 repository = "https://github.com/noeltz/dotfiles.git"
-revision = "cc0c34846c321b58469d9f233969879f5aed3b51"
+branch = "main"

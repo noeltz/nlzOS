@@ -1,9 +1,10 @@
 """Render, back up and apply selected first-run chezmoi targets.
 
 The installer must provide a persistent bootstrap ID and verified prerequisites
-before invoking the application helper. The entry point is not connected yet.
+before invoking the application helper.
 """
 
+from contextlib import ExitStack
 import os
 import hashlib
 from pathlib import Path
@@ -25,7 +26,7 @@ except ImportError:  # Direct execution from the install/ entry point.
 
 
 def verify_dotfiles_checkout(source: Path, expected_revision: str, *, run: Callable = subprocess.run) -> None:
-    """Require the exact clean Git checkout bound to the installer revision."""
+    """Require the exact clean Git checkout resolved for this transaction."""
     if (not source.is_absolute() or not source.is_dir() or
             not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", expected_revision)):
         raise BackupError("Dotfiles source and full expected Git revision are required.")
@@ -90,7 +91,8 @@ def prepare_dotfile_backups(source: Path, home: Path, backup_root: Path,
             config = root / "chezmoi.toml"
             config.write_text("", encoding="utf-8")
             environment = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"),
-                               XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"))
+                               XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
+                                NLZOS_PERSONAL_TOOLS="1")
             command = [
                 "chezmoi", "--source", str(source), "--destination", str(stage),
                 "--config", str(config), "--cache", str(root / "cache"),
@@ -155,7 +157,8 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
             config = root / "chezmoi.toml"
             config.write_text("", encoding="utf-8")
             env = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"),
-                       XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"))
+                       XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
+                                NLZOS_PERSONAL_TOOLS="1")
 
             def command(destination: Path, operation: str, *args: str):
                 argv = ["chezmoi", "--source", str(source), "--destination", str(destination),
@@ -206,8 +209,8 @@ def apply_initial_components(manifest: ComponentManifest, profiles: set[str], qu
 
 
 def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query: Callable,
-                          source: Path, home: Path, config_home: Path, state_dir: Path,
-                          user: str, *, expected_revision: str, include_personal_tools: bool = False,
+                          source: Path | Callable, home: Path, config_home: Path, state_dir: Path,
+                          user: str, *, expected_revision: str | None = None, include_personal_tools: bool = False,
                           report: Callable[[str], None] = print, reapply: bool = False) -> str:
     """Perform one locked first bootstrap, or report its earlier completion."""
     if manifest.status != "ready" or not profiles.issubset(manifest.profiles):
@@ -218,12 +221,24 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
     selection = hashlib.sha256("\n".join(sorted(map(str, targets))).encode("utf-8")).hexdigest()
-    with locked_bootstrap(state_dir, user, expected_revision, profiles, selection, reapply=reapply) as state:
+    with ExitStack() as stack:
+        checkout = source
+
+        def resolve_revision(resume_revision):
+            nonlocal checkout
+            checkout, revision = stack.enter_context(source(resume_revision))
+            return revision
+
+        revision_input = resolve_revision if callable(source) else expected_revision
+        state = stack.enter_context(locked_bootstrap(state_dir, user, revision_input, profiles,
+                                                     selection, reapply=reapply))
         if state.complete:
             return "already-complete"
+        revision = state.record["revision"]
+        report(f"Applying dotfiles commit {revision}.")
         backup_root = state_dir / "backups" / state.bootstrap_id
-        apply_initial_components(manifest, profiles, query, source, home, config_home, backup_root,
-                                 expected_revision=expected_revision,
-                                 include_personal_tools=include_personal_tools, report=report, reapply=reapply)
+        apply_initial_components(manifest, profiles, query, checkout, home, config_home, backup_root,
+                                 expected_revision=revision, include_personal_tools=include_personal_tools,
+                                 report=report, reapply=reapply)
         state.mark_complete()
         return "complete"

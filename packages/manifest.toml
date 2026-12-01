@@ -6,7 +6,7 @@ rpm = [
   "cava", "chezmoi", "cups", "cups-pk-helper", "curl", "direnv", "dolphin", "duf", "dust", "eza", "flatpak",
   "fastfetch", "fd", "MozillaFirefox", "fzf", "git", "git-delta", "gnome-keyring",
   "gpu-screen-recorder", "gpu-screen-recorder-gtk", "greetd", "gwenview",
-  "hyperfine", "jq", "just", "kate", "kcalc", "kitty", "lazygit", "libcpptrace1", "mpv",
+  "hyperfine", "jq", "just", "kate", "kcalc", "kitty", "kitty-shell-integration", "lazygit", "libcpptrace1", "mpv",
   "neovim", "okular", "pipewire", "plasma6-systemmonitor", "plasma6-workspace", "polkit",
   "power-profiles-daemon", "procs", "ripgrep", "rsync", "sane-backends",
   "sdbootutil-snapper", "ShellCheck", "sheldon", "skanlite", "snapper-zypp-plugin", "starship",
@@ -17,7 +17,7 @@ rpm = [
 dux-dms = ["dms"]
 dux-repo = ["dux-greeter", "dux-search", "niri", "quickshell", "matugen"]
 brave-origin = ["brave-origin"]
-nlzOS-packages = ["qtengine"]
+nlzOS-packages = ["adw-gtk3-theme", "qtengine"]
 
 [profiles.development]
 rpm = ["docker", "zed"]

@@ -16,6 +16,19 @@ def _run(command: tuple[str, ...], run: Callable) -> subprocess.CompletedProcess
     return run(command, capture_output=True, text=True, check=False)
 
 
+def _known_greeter_config(source: Path, existing: Path, backup: Path) -> bool:
+    if not existing.is_file() or not backup.is_file():
+        return False
+    contents = existing.read_bytes()
+    if contents == backup.read_bytes():
+        return True
+    # Exact migration from the original installer-managed greeter Niri config.
+    overlay = b"\nhotkey-overlay {\n    skip-at-startup\n}\n"
+    desired = source.read_bytes()
+    return (source.name == "greeter-niri.kdl" and desired.endswith(overlay)
+            and contents == desired[:-len(overlay)])
+
+
 def prepare_greetd(project_root: Path, *, terminal: bool,
                    run: Callable = subprocess.run, sudo: str | None = None) -> str:
     """Install reviewed configs with one-time backups and enable greetd.
@@ -33,8 +46,12 @@ def prepare_greetd(project_root: Path, *, terminal: bool,
     niri = project_root / "config/system/greeter-niri.kdl"
     if not config.is_file() or not niri.is_file():
         raise SystemSetupError("The packaged Greeter configuration files are missing.")
-    if not shutil.which("dms-greeter") or not shutil.which("niri"):
+    niri_bin = shutil.which("niri")
+    if not shutil.which("dms-greeter") or not niri_bin:
         raise SystemSetupError("Dux Greeter and Niri must be installed before session setup.")
+    validation = _run((niri_bin, "validate", "--config", str(niri)), run)
+    if validation.returncode != 0:
+        raise SystemSetupError(f"Greeter Niri configuration failed validation: {validation.stderr.strip()}")
     try:
         pwd.getpwnam("greeter")
     except KeyError as exc:
@@ -73,8 +90,7 @@ def prepare_greetd(project_root: Path, *, terminal: bool,
             if saved.returncode != 0:
                 raise SystemSetupError(f"Could not preserve the existing file {target}.")
         elif existing.exists() and Path(backup).exists():
-            if (not backup_path.is_file() or not existing.is_file() or
-                    backup_path.read_bytes() != existing.read_bytes()):
+            if not _known_greeter_config(source, existing, backup_path):
                 raise SystemSetupError(f"{target} changed after its nlzOS backup; review it before continuing.")
         installed = run((sudo_path, "--", "install", "-D", "-o", "root", "-g", "root",
                          "-m", "0644", str(source), target), check=False)

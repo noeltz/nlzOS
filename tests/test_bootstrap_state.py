@@ -10,6 +10,28 @@ from install.bootstrap_state import BootstrapStateError, locked_bootstrap
 
 
 class BootstrapStateTests(unittest.TestCase):
+    def test_branch_resolution_skips_completed_runs_and_resumes_pending_revision(self):
+        calls = []
+
+        def resolve(pending):
+            calls.append(pending)
+            return pending or ("a" if len(calls) == 1 else "b") * 40
+
+        with tempfile.TemporaryDirectory() as directory:
+            args = (Path(directory) / "nlz", "owner", resolve, {"base"})
+            with locked_bootstrap(*args) as state:
+                original_id = state.bootstrap_id
+            with locked_bootstrap(*args) as state:
+                self.assertEqual(state.bootstrap_id, original_id)
+                state.mark_complete()
+            with locked_bootstrap(*args) as state:
+                self.assertTrue(state.complete)
+            self.assertEqual(calls, [None, "a" * 40])
+            with locked_bootstrap(*args, reapply=True) as state:
+                self.assertEqual(state.record["revision"], "b" * 40)
+                self.assertNotEqual(state.bootstrap_id, original_id)
+            self.assertEqual(calls[-1], None)
+
     def test_pending_retry_reuses_id_and_completed_state_is_not_reset(self):
         with tempfile.TemporaryDirectory() as directory:
             state_dir = Path(directory) / "nlz"

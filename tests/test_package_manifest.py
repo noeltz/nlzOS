@@ -23,12 +23,14 @@ class PackageManifestTests(unittest.TestCase):
         manifest = inspect_manifest(MANIFEST, self.sources)
         requests = dict(selected_packages(manifest, set()))
         self.assertEqual(requests["MozillaFirefox"], "tumbleweed")
+        self.assertEqual(requests["kitty-shell-integration"], "tumbleweed")
         self.assertEqual(requests["plasma6-workspace"], "tumbleweed")
         self.assertEqual(requests["dms"], "dux-dms")
         self.assertEqual(requests["dux-greeter"], "dux-repo")
         self.assertEqual(requests["brave-origin"], "brave-origin")
         self.assertNotIn("brave-keyring", requests)
         self.assertEqual(requests["qtengine"], "nlzOS-packages")
+        self.assertEqual(requests["adw-gtk3-theme"], "nlzOS-packages")
 
     def test_profiles_add_only_their_listed_packages(self):
         manifest = inspect_manifest(MANIFEST, self.sources)

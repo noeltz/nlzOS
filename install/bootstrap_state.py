@@ -9,6 +9,7 @@ from pathlib import Path
 import re
 import tempfile
 import uuid
+from typing import Callable
 
 
 class BootstrapStateError(RuntimeError):
@@ -89,10 +90,10 @@ def _read_state(path: Path) -> dict:
 
 
 @contextmanager
-def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[str], selection: str = "", *, reapply: bool = False):
+def locked_bootstrap(state_dir: Path, user: str, revision: str | Callable, profiles: set[str], selection: str = "", *, reapply: bool = False):
     """Open a once-only journal; explicit reapply starts a new transaction."""
     if (not state_dir.is_absolute() or not isinstance(user, str) or not user or
-            not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision) or
+            not (callable(revision) or isinstance(revision, str) and re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision)) or
             not isinstance(profiles, set) or any(not isinstance(p, str) or not re.fullmatch(r"[a-z][a-z0-9-]*", p) for p in profiles) or
             not isinstance(selection, str) or (selection and not re.fullmatch(r"[0-9a-f]{64}", selection)) or type(reapply) is not bool):
         raise BootstrapStateError("Invalid dotfile bootstrap identity or profiles.")
@@ -108,10 +109,21 @@ def locked_bootstrap(state_dir: Path, user: str, revision: str, profiles: set[st
         except BlockingIOError as exc:
             raise BootstrapStateError("Another dotfile bootstrap is running.") from exc
         path = state_dir / "dotfile-bootstrap.json"
-        if os.path.lexists(path):
-            record = _read_state(path)
-            if record["user"] != user:
-                raise BootstrapStateError("Dotfile bootstrap state belongs to another user.")
+        record = _read_state(path) if os.path.lexists(path) else None
+        if record is not None and record["user"] != user:
+            raise BootstrapStateError("Dotfile bootstrap state belongs to another user.")
+        if callable(revision):
+            if record is not None and record["status"] == "complete" and not reapply:
+                yield BootstrapState(path, record)
+                return
+            pending = record if record is not None and record["status"] == "pending" else None
+            if pending and (pending["profiles"] != sorted(profiles) or
+                            pending["selection"] not in ("", selection)):
+                raise BootstrapStateError("Resume the pending bootstrap with its original profiles and component selection.")
+            revision = revision(pending["revision"] if pending else None)
+            if not isinstance(revision, str) or not re.fullmatch(r"(?:[0-9a-f]{40}|[0-9a-f]{64})", revision):
+                raise BootstrapStateError("Invalid resolved dotfile revision.")
+        if record is not None:
             if record["status"] == "pending" and (record["revision"] != revision or record["profiles"] != sorted(profiles)):
                 raise BootstrapStateError("Resume the pending bootstrap with its original revision and profiles.")
             if record["status"] == "pending" and record["selection"] and record["selection"] != selection:
