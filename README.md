@@ -6,8 +6,14 @@ set up Niri, DMS, Dux Greeter, and the base applications.
 
 ## Install
 
-The short-URL launcher is not published yet. For now, clone this repository,
-then run this from its checkout in an interactive terminal as the desktop user:
+After booting into your minimal Tumbleweed installation, run this in an
+interactive terminal as your normal user, in a directory without a file named `i`:
+
+```bash
+curl -fO https://noeltz.github.io/nlzOS/i && bash i
+```
+
+If you prefer to work from a checkout, run this from the repository root:
 
 ```bash
 ./install/install.sh
@@ -27,8 +33,7 @@ to no, leaving it enabled for the next boot.
 
 For maintainers: `bash scripts/render-install-launcher.sh FULL_COMMIT` renders
 the short launcher for a published nlzOS commit. Publish it as `i` alongside
-`.nojekyll` at the root of `gh-pages`, then verify the Pages URL before adding
-it to the install instructions.
+`.nojekyll` at the root of `gh-pages`, then verify the published launcher.
 
 ## Resume a step
 
