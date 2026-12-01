@@ -86,6 +86,20 @@ class DesktopSourceTests(unittest.TestCase):
             self.assertIn("shell zsh", kitty)
             self.assertIn("globinclude dank-theme.conf", kitty)
             self.assertTrue((destination / ".zshrc").is_file())
+            plugin_list = destination / ".config/sheldon/plugins.toml"
+            plugins = tomllib.loads(plugin_list.read_text())["plugins"]
+            self.assertEqual(list(plugins), ["autosuggestions", "syntax-highlighting"])
+            for plugin in plugins.values():
+                self.assertRegex(plugin["rev"], r"^[0-9a-f]{40}$")
+            self.assertTrue(os.access(destination / ".local/bin/nlzos-zsh-setup", os.X_OK))
+            tomllib.loads((destination / ".config/starship.toml").read_text())
+            if shutil.which("zsh"):
+                shell_env = dict(environment, HOME=str(destination), ZDOTDIR=str(destination),
+                                 XDG_CONFIG_HOME=str(destination / ".config"))
+                shell = subprocess.run(("zsh", "-fic", 'source "$HOME/.zshrc"; (( $+functions[compdef] ))'),
+                                       env=shell_env, capture_output=True, text=True, timeout=15)
+                self.assertEqual(shell.returncode, 0, shell.stdout + shell.stderr)
+                self.assertEqual(shell.stderr, "")
             self.assertFalse((destination / "README.md").exists())
 
 

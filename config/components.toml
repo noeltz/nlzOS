@@ -147,6 +147,66 @@ requires = ["kitty", "zsh"]
 reload = "kitty-config-reload"
 
 [[files]]
+source = "dot_config/zsh/editing.zsh"
+target = "~/.config/zsh/editing.zsh"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["zsh"]
+reload = "new-zsh"
+
+[[files]]
+source = "dot_config/zsh/integrations.zsh"
+target = "~/.config/zsh/integrations.zsh"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["zsh", "starship", "fzf", "zoxide", "direnv"]
+reload = "new-zsh"
+
+[[files]]
+source = "dot_config/starship.toml"
+target = "~/.config/starship.toml"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["starship"]
+reload = "new-zsh"
+
+[[files]]
+source = "dot_config/sheldon/plugins.toml"
+target = "~/.config/sheldon/plugins.toml"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["sheldon"]
+reload = "new-zsh"
+
+[[files]]
+source = "dot_local/bin/executable_nlzos-zsh-setup"
+target = "~/.local/bin/nlzos-zsh-setup"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["zsh", "sheldon"]
+reload = "new-zsh"
+
+[[files]]
 source = "dot_zshrc"
 target = "~/.zshrc"
 activation = "base"

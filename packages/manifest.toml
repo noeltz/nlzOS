@@ -9,7 +9,7 @@ rpm = [
   "hyperfine", "jq", "just", "kate", "kcalc", "kitty", "lazygit", "libcpptrace1", "mpv",
   "neovim", "okular", "pipewire", "plasma6-systemmonitor", "plasma6-workspace", "polkit",
   "power-profiles-daemon", "procs", "ripgrep", "rsync", "sane-backends",
-  "sdbootutil-snapper", "ShellCheck", "skanlite", "snapper-zypp-plugin", "starship",
+  "sdbootutil-snapper", "ShellCheck", "sheldon", "skanlite", "snapper-zypp-plugin", "starship",
   "system-config-printer", "tealdeer", "unzip", "wget", "wireplumber", "wl-clipboard",
   "xdg-desktop-portal", "xdg-desktop-portal-gnome", "xdg-desktop-portal-gtk",
   "xdg-desktop-portal-kde6", "yazi", "yq", "zoxide", "zsh",

@@ -44,3 +44,11 @@ Base requests `qtengine` from the `nlzOS-packages` OBS repository for Tumbleweed
 After the first Niri login, run `dms doctor -jv` in a terminal in that graphical session. Review errors and warnings; informational results include optional features and do not by themselves require installation. The command checks its own process environment, so to verify what the running DMS service received, also inspect `systemctl --user show-environment` and, if necessary, the environment of the DMS service process. Check the DMS system-check screen and application menus as well.
 
 Base includes `plasma6-workspace`, which supplies `/etc/xdg/menus/plasma-applications.menu` on Tumbleweed. The managed user environment sets `XDG_MENU_PREFIX=plasma-` for systemd user services. Existing installations are not automatically reconfigured: use the explicit backed-up user-config reapply if desired, or update only the environment file after preserving local changes. Log out and back in for the new environment to reach services, or reload the user manager and restart DMS from an existing session. Review the Zypper transaction before installing any newly added Base package.
+
+## Interactive shell
+
+Kitty starts Zsh with Starship. The installer deploys the shell files and
+Sheldon RPM but does not fetch plugins. Run `~/.local/bin/nlzos-zsh-setup`
+explicitly after applying the dotfiles to enable the pinned autosuggestions
+and syntax-highlighting plugins. Open a new shell afterward. The account's
+login shell is unchanged.
