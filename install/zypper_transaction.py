@@ -2,7 +2,6 @@
 
 from dataclasses import dataclass
 import re
-import shutil
 import subprocess
 from typing import Callable
 
@@ -51,7 +50,7 @@ def validate_requests(requests: tuple[PackageRequest, ...], approved_repositorie
 
 def _command(requests: tuple[PackageRequest, ...], *, zypper: str,
              sudo: str,
-             official_repositories: tuple[str, ...] = ()) -> tuple[str, ...]:
+             official_repositories: set[str]) -> tuple[str, ...]:
     command = [sudo, "--", zypper, "--no-color", "--no-refresh"]
     command.append("install")
     for alias in sorted(official_repositories):
@@ -69,8 +68,8 @@ def install_transaction(
     installed: Callable[[str], bool | None],
     terminal: bool,
     run: Callable = subprocess.run,
-    zypper: str | None = None,
-    sudo: str | None = None,
+    zypper: str,
+    sudo: str,
 ) -> TransactionResult:
     """Run a source-routed request set with Zypper's native prompt."""
     validate_requests(requests, approved_repositories, official_repositories)
@@ -79,13 +78,11 @@ def install_transaction(
     for item in requests:
         if installed(item.name) is not False:
             raise TransactionError(f"Package inventory changed or became unknown: {item.name}; refresh the plan.")
-    zypper_path = zypper or shutil.which("zypper")
-    sudo_path = sudo or shutil.which("sudo")
-    if not zypper_path or not sudo_path:
+    if not zypper or not sudo:
         raise TransactionError("The required zypper or sudo executable is unavailable.")
     try:
-        result = run(_command(requests, zypper=zypper_path, sudo=sudo_path,
-                              official_repositories=tuple(official_repositories)), check=False)
+        result = run(_command(requests, zypper=zypper, sudo=sudo,
+                              official_repositories=official_repositories), check=False)
         status = int(result.returncode)
     except (OSError, subprocess.SubprocessError, TypeError, ValueError):
         status = 127

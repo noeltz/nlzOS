@@ -5,7 +5,6 @@ import configparser
 from pathlib import Path
 import os
 import re
-import shutil
 import subprocess
 import tempfile
 from typing import Callable
@@ -145,8 +144,8 @@ def reconcile_repositories(
     *,
     terminal: bool,
     run: Callable = subprocess.run,
-    zypper: str | None = None,
-    sudo: str | None = None,
+    zypper: str,
+    sudo: str,
     repos_dir: str | Path = "/etc/zypp/repos.d",
 ) -> tuple[RepositoryResult, ...]:
     """Add and refresh only allowlisted repositories with native GPG checks.
@@ -157,9 +156,7 @@ def reconcile_repositories(
     """
     if not terminal:
         raise RepositoryError("Repository setup needs an interactive terminal for Zypper's trust prompt.")
-    zypper_path = zypper or shutil.which("zypper")
-    sudo_path = sudo or shutil.which("sudo")
-    if not zypper_path or not sudo_path:
+    if not zypper or not sudo:
         raise RepositoryError("The required zypper or sudo executable is unavailable.")
     source_names = {item.name for item in sources}
     if len(source_names) != len(sources):
@@ -181,7 +178,7 @@ def reconcile_repositories(
                for other in sources[:index]):
             raise RepositoryError("The approved repository manifest contains duplicate URLs.")
 
-    list_command = (zypper_path, "--no-color", "--no-refresh", "repos", "--uri")
+    list_command = (zypper, "--no-color", "--no-refresh", "repos", "--uri")
     if any(getattr(source, "priority", None) is not None for source in sources):
         list_command += ("--priority",)
     listing = _capture(list_command, run)
@@ -225,10 +222,10 @@ def reconcile_repositories(
                         if priority is not None:
                             repo.write(f"priority={priority}\n")
                     os.chmod(path, 0o644)
-                    add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", path), check=False)
+                    add = run((sudo, "--", zypper, "--no-color", "addrepo", path), check=False)
             else:
                 priority_args = ("--priority", str(priority)) if priority is not None else ()
-                add = run((sudo_path, "--", zypper_path, "--no-color", "addrepo", "--gpgcheck", "--refresh",
+                add = run((sudo, "--", zypper, "--no-color", "addrepo", "--gpgcheck", "--refresh",
                            *priority_args, source.base_url, source.name), check=False)
             if add.returncode != 0:
                 outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not add the repository."))
@@ -240,7 +237,7 @@ def reconcile_repositories(
                 outcomes.append(RepositoryResult(source.name, "failed", detail))
                 continue
 
-        refresh = run((sudo_path, "--", zypper_path, "--no-color", "refresh", source.name), check=False)
+        refresh = run((sudo, "--", zypper, "--no-color", "refresh", source.name), check=False)
         if refresh.returncode != 0:
             outcomes.append(RepositoryResult(source.name, "failed", "Zypper could not refresh the signed repository metadata."))
             continue

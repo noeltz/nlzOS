@@ -32,8 +32,8 @@ def run_package_module(
     *,
     terminal: bool,
     run: Callable,
-    zypper: str | None = None,
-    sudo: str | None = None,
+    zypper: str,
+    sudo: str,
     progress: Callable[[str], None] = lambda message: print(message, flush=True),
 ) -> PackageModuleResult:
     """Use profile lists as desired state and let Zypper solve dependencies."""

@@ -7,8 +7,9 @@ from install.zypper_transaction import PackageRequest, TransactionError, _comman
 class ZypperTransactionTests(unittest.TestCase):
     def test_command_routes_official_and_external_requests_without_policy_flags(self):
         command = _command((PackageRequest("firefox", None), PackageRequest("brave", "brave-origin")),
-                           zypper="zypper", sudo="sudo", official_repositories=("download.opensuse.org-oss",))
+                           zypper="zypper", sudo="sudo", official_repositories={"download.opensuse.org-oss", "download.opensuse.org-non-oss"})
         self.assertEqual(command, ("sudo", "--", "zypper", "--no-color", "--no-refresh", "install",
+                                   "--from", "download.opensuse.org-non-oss",
                                    "--from", "download.opensuse.org-oss", "firefox", "brave-origin:brave"))
         self.assertFalse(any(flag in command for flag in ("--xmlout", "--non-interactive", "--dry-run",
                                                           "--no-allow-vendor-change", "--no-allow-name-change",
@@ -31,10 +32,12 @@ class ZypperTransactionTests(unittest.TestCase):
     def test_requires_terminal_and_valid_request(self):
         with self.assertRaises(TransactionError):
             install_transaction((PackageRequest("firefox", None),), {"oss"}, {"oss"},
-                                installed=lambda _name: False, terminal=False, run=lambda *_a, **_k: self.fail())
+                                installed=lambda _name: False, terminal=False, zypper="zypper", sudo="sudo",
+                                run=lambda *_a, **_k: self.fail())
         with self.assertRaises(TransactionError):
             install_transaction((PackageRequest("bad", "unapproved"),), {"oss"}, {"oss"},
-                                installed=lambda _name: False, terminal=True, run=lambda *_a, **_k: self.fail())
+                                installed=lambda _name: False, terminal=True, zypper="zypper", sudo="sudo",
+                                run=lambda *_a, **_k: self.fail())
 
     def test_declined_native_confirmation_is_not_success(self):
         states = iter((False, False))
@@ -56,7 +59,7 @@ class ZypperTransactionTests(unittest.TestCase):
     def test_official_repositories_must_be_approved(self):
         with self.assertRaises(TransactionError):
             install_transaction((PackageRequest("firefox", None),), set(), {"oss"},
-                                installed=lambda _name: False, terminal=True)
+                                installed=lambda _name: False, terminal=True, zypper="zypper", sudo="sudo")
 
 
 if __name__ == "__main__":

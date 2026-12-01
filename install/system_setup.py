@@ -65,7 +65,7 @@ def _install_greeter_configs(configs, sudo_path: str, run: Callable) -> None:
 
 
 def prepare_greetd(project_root: Path, *, terminal: bool,
-                   run: Callable = subprocess.run, sudo: str | None = None) -> str:
+                   run: Callable = subprocess.run) -> str:
     """Install reviewed configs with one-time backups and enable greetd.
 
     The service is enabled for the next boot but never started by this helper.
@@ -73,7 +73,7 @@ def prepare_greetd(project_root: Path, *, terminal: bool,
     """
     if not terminal:
         raise SystemSetupError("Greeter setup needs an interactive terminal.")
-    sudo_path = sudo or shutil.which("sudo")
+    sudo_path = shutil.which("sudo")
     systemctl = shutil.which("systemctl")
     if not sudo_path or not systemctl:
         raise SystemSetupError("The required sudo or systemctl executable is unavailable.")

@@ -17,7 +17,8 @@ class PackageModuleTests(unittest.TestCase):
         with patch("install.package_module.selected_packages", return_value=listed):
             return run_package_module(None, (), set(), records, set(selected),
                                       lambda name: SimpleNamespace(state="absent"),
-                                      terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                      terminal=True, zypper="zypper", sudo="sudo",
+                                        run=lambda *a, **k: self.fail("must not run"),
                                       progress=lambda message: None)
 
     def test_missing_external_selection_is_rejected(self):
@@ -32,7 +33,8 @@ class PackageModuleTests(unittest.TestCase):
              patch("install.package_module.install_transaction") as transaction:
             result = run_package_module(None, (), set(), self.records, set(),
                                         lambda name: SimpleNamespace(state=states[name]),
-                                        terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                        terminal=True, zypper="zypper", sudo="sudo",
+                                        run=lambda *a, **k: self.fail("must not run"),
                                         progress=lambda message: None)
         self.assertEqual(result.exit_code, 3)
         self.assertEqual(result.messages, ("Installed RPM state is unknown: uncertain",))
@@ -47,7 +49,8 @@ class PackageModuleTests(unittest.TestCase):
              patch("install.package_module.install_transaction", return_value=outcome) as transaction:
             result = run_package_module(None, (source,), set(), self.records + (record,), {"external"},
                                         lambda name: SimpleNamespace(state="installed" if name == "present" else "absent"),
-                                        terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                        terminal=True, zypper="zypper", sudo="sudo",
+                                        run=lambda *a, **k: self.fail("must not run"),
                                         progress=lambda message: None)
         self.assertEqual(result.exit_code, 0)
         from install.package_module import PackageRequest
@@ -69,7 +72,8 @@ class PackageModuleTests(unittest.TestCase):
         with patch("install.package_module.selected_packages", return_value=(("browser", "external"),)):
             result = run_package_module(None, (source,), set(), self.records + (record,), {"external"},
                                         lambda name: self.fail("must not query inventory"),
-                                        terminal=True, run=lambda *a, **k: self.fail("must not run"),
+                                        terminal=True, zypper="zypper", sudo="sudo",
+                                        run=lambda *a, **k: self.fail("must not run"),
                                         progress=lambda message: None)
         self.assertEqual(result.exit_code, 3)
         self.assertIn("external", result.messages[0])
