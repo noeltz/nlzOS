@@ -41,7 +41,7 @@ def run_package_module(
         return PackageModuleResult(3, ("Package resolution requires an interactive terminal.",))
     try:
         listed = selected_packages(manifest, profiles)
-        official = official_aliases(records)
+        official = set(official_aliases(records))
         # --from constrains requested packages, not their dependencies. Zypper
         # can use any enabled repository to satisfy the latter.
         unchecked = sorted(record.alias for record in records if record.enabled and not record.gpg_checked)
@@ -66,7 +66,7 @@ def run_package_module(
         missing_names = set(inventory.missing)
         requests = tuple(PackageRequest(name, None if source == "tumbleweed" else source)
                          for name, source in listed if name in missing_names)
-        approved = set(official) | used_external
+        approved = official | used_external
         if not requests:
             return PackageModuleResult(0, ("All listed packages are already installed.",))
 
@@ -76,7 +76,7 @@ def run_package_module(
             state = query(name).state
             return True if state == "installed" else False if state == "absent" else None
 
-        transaction = install_transaction(requests, approved, set(official), installed=installed,
+        transaction = install_transaction(requests, approved, official, installed=installed,
                                           terminal=terminal, run=run, zypper=zypper, sudo=sudo)
         messages = tuple([*(f"Installed: {name}" for name in transaction.verified),
                           *(f"Not installed: {name}" for name in transaction.unresolved)])

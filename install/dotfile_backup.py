@@ -106,7 +106,7 @@ def backup_before_replace(home: Path, relative_target: Path, desired: bytes, bac
 
 
 def backup_rendered_targets(home: Path, staged_home: Path, backup_root: Path,
-                            targets: tuple[Path, ...], *, report=print) -> tuple[BackupResult, ...]:
+                            targets: tuple[Path, ...], *, report=print) -> None:
     """Back up every conflicting rendered target before a caller applies any.
 
     The staged directory must contain regular rendered files. The caller owns
@@ -124,12 +124,9 @@ def backup_rendered_targets(home: Path, staged_home: Path, backup_root: Path,
             if staged.is_symlink() or not staged.is_file() or not staged.resolve(strict=True).is_relative_to(root):
                 raise BackupError(f"Rendered target is missing or not a regular staged file: {relative}.")
             entries.append((relative, staged.read_bytes(), stat.S_IMODE(staged.stat().st_mode)))
-        results = []
         for relative, desired, desired_mode in entries:
             result = backup_before_replace(home, relative, desired, backup_root, desired_mode=desired_mode)
             if result.backup is not None:
                 report(f"Initial dotfile backup: {result.backup}")
-            results.append(result)
-        return tuple(results)
     except (OSError, ValueError) as exc:
         raise BackupError(f"Cannot prepare rendered dotfile backups: {exc}") from exc

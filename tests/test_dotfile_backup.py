@@ -60,13 +60,13 @@ class DotfileBackupTests(unittest.TestCase):
             (self.home / name).write_text("local " + name)
             (stage / name).write_text("new " + name)
         reports = []
-        result = backup_rendered_targets(self.home, stage, self.backups,
-                                         (Path("first"), Path("second")), report=reports.append)
-        self.assertEqual([item.state for item in result], ["backed-up", "backed-up"])
-        self.assertEqual((self.home / "first").read_text(), "local first")
-        self.assertEqual((self.backups / "second").read_text(), "local second")
-        self.assertEqual(len(reports), 2)
-        self.assertTrue(all(str(self.backups) in line for line in reports))
+        backup_rendered_targets(self.home, stage, self.backups,
+                                (Path("first"), Path("second")), report=reports.append)
+        for name in ("first", "second"):
+            self.assertEqual((self.home / name).read_text(), "local " + name)
+            self.assertEqual((self.backups / name).read_text(), "local " + name)
+        self.assertEqual(reports, [f"Initial dotfile backup: {self.backups / name}"
+                                   for name in ("first", "second")])
 
     def test_batch_rejects_missing_and_duplicate_targets_before_backups(self):
         stage = self.home.parent / "stage"
@@ -85,9 +85,8 @@ class DotfileBackupTests(unittest.TestCase):
         (self.home / "example").chmod(0o600)
         (stage / "example").write_text("same")
         (stage / "example").chmod(0o644)
-        result = backup_rendered_targets(self.home, stage, self.backups, (Path("example"),), report=lambda _: None)
-        self.assertEqual(result[0].state, "backed-up")
-        self.assertEqual(stat.S_IMODE(result[0].backup.stat().st_mode), 0o600)
+        backup_rendered_targets(self.home, stage, self.backups, (Path("example"),), report=lambda _: None)
+        self.assertEqual(stat.S_IMODE((self.backups / "example").stat().st_mode), 0o600)
 
 
 if __name__ == "__main__":
