@@ -101,6 +101,17 @@ class DesktopSourceTests(unittest.TestCase):
                 self.assertEqual(shell.returncode, 0, shell.stdout + shell.stderr)
                 self.assertEqual(shell.stderr, "")
             self.assertFalse((destination / "README.md").exists())
+            if shutil.which("fastfetch"):
+                config = destination / ".config/fastfetch/config.jsonc"
+                fetch = subprocess.run(
+                    ("fastfetch", "--config", str(config), "--pipe", "false", "--show-errors"),
+                    env=dict(environment, HOME=str(destination), XDG_CONFIG_HOME=str(destination / ".config")),
+                    capture_output=True, text=True, timeout=15,
+                )
+                self.assertEqual(fetch.returncode, 0, fetch.stdout + fetch.stderr)
+                self.assertIn(r"\____//____/", re.sub(r"\x1b\[[0-9;]*m", "", fetch.stdout))
+                for slot in (35, 36, 96):
+                    self.assertIn(f"\x1b[{slot}m", fetch.stdout)
 
 
 if __name__ == "__main__":

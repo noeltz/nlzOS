@@ -217,3 +217,27 @@ runtime_owner = "chezmoi"
 profile = "base"
 requires = ["zsh", "starship"]
 reload = "new-zsh"
+
+[[files]]
+source = "dot_config/fastfetch/nlzos.txt"
+target = "~/.config/fastfetch/nlzos.txt"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["fastfetch"]
+reload = "none"
+
+[[files]]
+source = "dot_config/fastfetch/config.jsonc"
+target = "~/.config/fastfetch/config.jsonc"
+activation = "base"
+owner = "chezmoi"
+scope = "user"
+mode = "full"
+runtime_owner = "chezmoi"
+profile = "base"
+requires = ["fastfetch"]
+reload = "none"
