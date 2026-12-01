@@ -24,7 +24,6 @@ class PackageRequest:
 
 @dataclass(frozen=True)
 class TransactionResult:
-    command_status: int
     verified: tuple[str, ...]
     unresolved: tuple[str, ...]
     exit_code: int
@@ -114,4 +113,4 @@ def install_transaction(
         exit_code = 6
     else:
         exit_code = 7 if verified else 5
-    return TransactionResult(status, tuple(verified), tuple(unresolved), exit_code)
+    return TransactionResult(tuple(verified), tuple(unresolved), exit_code)

@@ -24,7 +24,7 @@ class SourceManifestTests(unittest.TestCase):
                          "https://brave-browser-rpm-release.s3.brave.com/brave-core.asc")
         self.assertIsNone(sources["dux-dms"].key_url)
         self.assertEqual(set(vars(sources["brave-origin"])),
-                         {"name", "operator", "project", "base_url", "key_url", "priority"})
+                         {"name", "base_url", "key_url", "priority"})
         self.assertFalse(hasattr(sources["brave-origin"], "primary_packages"))
 
     def test_optional_key_url_validation(self):

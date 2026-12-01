@@ -86,8 +86,6 @@ def _inspect(source, records: tuple[RepositoryRecord, ...]) -> tuple[str, str]:
     if not matches:
         if same_uri:
             return "blocked", f"The approved URL is already registered under another alias: {same_uri[0].alias}."
-        if any(item.alias == source.name for item in records):
-            return "blocked", "The repository alias is already in use."
         return "add", "Approved source is not configured."
     if len(matches) != 1 or len(same_uri) > 1:
         return "blocked", "The repository definition is ambiguous."

@@ -16,11 +16,11 @@ from types import SimpleNamespace
 from typing import Callable
 
 try:
-    from .dotfile_backup import BackupError, BackupResult, backup_rendered_targets
+    from .dotfile_backup import BackupError, backup_rendered_targets
     from .components import ComponentError, ComponentManifest, select_component_targets
     from .bootstrap_state import locked_bootstrap
 except ImportError:  # Direct execution from the install/ entry point.
-    from dotfile_backup import BackupError, BackupResult, backup_rendered_targets
+    from dotfile_backup import BackupError, backup_rendered_targets
     from components import ComponentError, ComponentManifest, select_component_targets
     from bootstrap_state import locked_bootstrap
 
@@ -68,68 +68,10 @@ def _ensure_target_parents(home: Path, targets: tuple[Path, ...]) -> None:
                 raise BackupError(f"Dotfile target parent is not a real directory: {parent}.")
 
 
-def prepare_dotfile_backups(source: Path, home: Path, backup_root: Path,
-                            targets: tuple[Path, ...], *, expected_revision: str,
-                            report: Callable[[str], None] = print,
-                            run: Callable = subprocess.run) -> tuple[BackupResult, ...]:
-    """Render selected source entries in isolation and back up differences."""
-    if not source.is_absolute() or not source.is_dir() or not home.is_absolute() or not backup_root.is_absolute():
-        raise BackupError("Source, home and backup paths must be absolute and the source must exist.")
-    if not targets or len(set(targets)) != len(targets):
-        raise BackupError("At least one unique dotfile target is required.")
-    for target in targets:
-        if target.is_absolute() or not target.parts or ".." in target.parts:
-            raise BackupError(f"Invalid dotfile target: {target}.")
-    verify_dotfiles_checkout(source, expected_revision, run=run)
-    try:
-        with tempfile.TemporaryDirectory(prefix="nlzos-dotfiles-render-") as directory:
-            root = Path(directory)
-            stage = root / "home"
-            stage.mkdir(mode=0o700)
-            for target in targets:
-                (stage / target).parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            config = root / "chezmoi.toml"
-            config.write_text("", encoding="utf-8")
-            environment = dict(os.environ, XDG_CONFIG_HOME=str(root / "config"),
-                               XDG_CACHE_HOME=str(root / "cache"), XDG_STATE_HOME=str(root / "state"),
-                               NLZOS_DESKTOP="1", NLZOS_PERSONAL_TOOLS="1")
-            command = [
-                "chezmoi", "--source", str(source), "--destination", str(stage),
-                "--config", str(config), "--cache", str(root / "cache"),
-                "--refresh-externals=never", "apply", "--exclude=scripts,encrypted", "--",
-                *(str(stage / target) for target in targets),
-            ]
-            result = run(command, env=environment, capture_output=True, text=True, timeout=60, check=False)
-            if result.returncode != 0:
-                raise BackupError(f"Cannot render dotfiles: {result.stderr.strip() or result.stdout.strip()}")
-            verify_dotfiles_checkout(source, expected_revision, run=run)
-            return backup_rendered_targets(home, stage, backup_root, targets, report=report)
-    except BackupError:
-        raise
-    except (OSError, subprocess.SubprocessError, UnicodeError) as exc:
-        raise BackupError(f"Cannot prepare dotfile backups: {exc}") from exc
-
-
-def prepare_component_backups(manifest: ComponentManifest, profiles: set[str], query: Callable,
-                              source: Path, home: Path, config_home: Path, backup_root: Path,
-                              *, expected_revision: str, include_personal_tools: bool = False,
-                              report: Callable[[str], None] = print) -> tuple[BackupResult, ...]:
-    """Select package-ready components and prepare backups for one bootstrap."""
-    if config_home != home / ".config":
-        raise BackupError("A custom XDG_CONFIG_HOME requires additional target mapping before bootstrap.")
-    try:
-        targets = select_component_targets(manifest, profiles, query,
-                                           include_personal_tools=include_personal_tools)
-    except ComponentError as exc:
-        raise BackupError(str(exc)) from exc
-    return prepare_dotfile_backups(source, home, backup_root, targets,
-                                   expected_revision=expected_revision, report=report)
-
-
 def apply_initial_components(manifest: ComponentManifest, profiles: set[str], query: Callable,
                              source: Path, home: Path, config_home: Path, backup_root: Path,
                              *, expected_revision: str, include_personal_tools: bool = False,
-                              report: Callable[[str], None] = print, reapply: bool = False) -> tuple[Path, ...]:
+                              report: Callable[[str], None] = print) -> tuple[Path, ...]:
     """Apply selected first-run files only after backing up every conflict.
 
     The caller must reuse the same backup_root for every retry and record
@@ -239,6 +181,6 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
         backup_root = state_dir / "backups" / state.bootstrap_id
         apply_initial_components(manifest, profiles, query, checkout, home, config_home, backup_root,
                                  expected_revision=revision, include_personal_tools=include_personal_tools,
-                                 report=report, reapply=reapply)
+                                 report=report)
         state.mark_complete()
         return "complete"

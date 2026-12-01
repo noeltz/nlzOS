@@ -11,7 +11,7 @@ from unittest.mock import patch
 
 from install.dotfile_backup import BackupError
 from install.components import ComponentFile, ComponentManifest
-from install.dotfile_bootstrap import apply_initial_components, prepare_component_backups, prepare_dotfile_backups, run_initial_bootstrap
+from install.dotfile_bootstrap import apply_initial_components, run_initial_bootstrap
 
 
 DOTFILES = Path(__file__).resolve().parents[2] / "dotfiles"
@@ -35,25 +35,6 @@ class DotfileBootstrapTests(unittest.TestCase):
         git("-c", "user.name=nlzOS test", "-c", "user.email=test@example.invalid", "commit", "-m", "test")
         return source, git("rev-parse", "HEAD")
 
-    def test_renders_and_backs_up_before_touching_user_targets(self):
-        with tempfile.TemporaryDirectory(prefix="nlzos-bootstrap-test-") as directory:
-            root = Path(directory)
-            home = root / "home"
-            home.mkdir()
-            source, revision = self.make_source(root)
-            target = home / ".zshrc"
-            target.write_text("existing user configuration\n")
-            reports = []
-            result = prepare_dotfile_backups(source, home, root / "backups" / "first",
-                                             (Path(".zshrc"),), expected_revision=revision, report=reports.append)
-            self.assertEqual(result[0].state, "backed-up")
-            self.assertEqual(result[0].backup.read_text(), "existing user configuration\n")
-            self.assertEqual(target.read_text(), "existing user configuration\n")
-            self.assertEqual(len(reports), 1)
-            repeated = prepare_dotfile_backups(source, home, root / "backups" / "first",
-                                               (Path(".zshrc"),), expected_revision=revision, report=lambda _: None)
-            self.assertEqual(repeated[0].state, "already-backed-up")
-
     def test_unmanaged_target_stops_before_backing_up(self):
         with tempfile.TemporaryDirectory(prefix="nlzos-bootstrap-test-") as directory:
             root = Path(directory)
@@ -62,7 +43,9 @@ class DotfileBootstrapTests(unittest.TestCase):
             source, revision = self.make_source(root)
             (home / "unknown").write_text("local")
             with self.assertRaises(BackupError):
-                prepare_dotfile_backups(source, home, root / "backups", (Path("unknown"),), expected_revision=revision)
+                manifest = ComponentManifest("ready", (ComponentFile("~/unknown", "base", ()),), frozenset({"base"}))
+                apply_initial_components(manifest, set(), lambda _: None, source, home, home / ".config",
+                                         root / "backups", expected_revision=revision)
             self.assertEqual((home / "unknown").read_text(), "local")
             self.assertFalse((root / "backups").exists())
 
@@ -73,9 +56,15 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
+            manifest = ComponentManifest("ready", (ComponentFile("~/.zshrc", "base", ()),), frozenset({"base"}))
+            args = (manifest, set(), lambda _: None, source, home, home / ".config", root / "backups")
+            mismatch = "b" * 40 if revision != "b" * 40 else "a" * 40
+            with self.assertRaisesRegex(BackupError, "does not match the bound Git revision"):
+                apply_initial_components(*args, expected_revision=mismatch)
             (source / "dot_zshrc").write_text("uncommitted")
-            with self.assertRaises(BackupError):
-                prepare_dotfile_backups(source, home, root / "backups", (Path(".zshrc"),), expected_revision=revision)
+            with self.assertRaisesRegex(BackupError, "uncommitted changes"):
+                apply_initial_components(*args, expected_revision=revision)
+            self.assertEqual((home / ".zshrc").read_text(), "local")
             self.assertFalse((root / "backups").exists())
 
     def test_component_selection_precedes_render_and_backup(self):
@@ -85,19 +74,16 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
+            component = ComponentFile("~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             query = lambda _: SimpleNamespace(state="installed")
             with self.assertRaises(BackupError):
-                prepare_component_backups(manifest, set(), query, source, home, root / "custom-config",
+                apply_initial_components(manifest, set(), query, source, home, root / "custom-config",
                                           root / "backups", expected_revision=revision)
             with self.assertRaises(BackupError):
-                prepare_component_backups(manifest, set(), lambda _: SimpleNamespace(state="unknown"),
+                apply_initial_components(manifest, set(), lambda _: SimpleNamespace(state="unknown"),
                                           source, home, home / ".config", root / "backups", expected_revision=revision)
             self.assertFalse((root / "backups").exists())
-            result = prepare_component_backups(manifest, set(), query, source, home, home / ".config",
-                                               root / "backups", expected_revision=revision, report=lambda _: None)
-            self.assertEqual(result[0].backup.read_text(), "local")
             self.assertEqual((home / ".zshrc").read_text(), "local")
 
     def test_initial_application_backs_up_and_is_repeatable(self):
@@ -107,7 +93,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local before bootstrap\n")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
+            component = ComponentFile("~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             query = lambda _: SimpleNamespace(state="installed")
             args = (manifest, set(), query, source, home, home / ".config", root / "backups" / "first")
@@ -125,7 +111,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ())
+            component = ComponentFile("~/.zshrc", "base", ())
             manifest = ComponentManifest("draft", (component,), frozenset({"base"}))
             with self.assertRaises(BackupError):
                 apply_initial_components(manifest, set(), lambda _: None, source, home, home / ".config",
@@ -139,7 +125,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("local")
             source, revision = self.make_source(root)
-            component = ComponentFile("dot_zshrc", "~/.zshrc", "base", ("zsh",))
+            component = ComponentFile("~/.zshrc", "base", ("zsh",))
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             state_dir = root / "state" / "nlz"
             with self.assertRaises(BackupError):
@@ -173,7 +159,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             source, old_revision = self.make_source(root)
-            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", ()),), frozenset({"base"}))
+            manifest = ComponentManifest("ready", (ComponentFile("~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
             args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
             run_initial_bootstrap(*args, expected_revision=old_revision, report=lambda _: None)
@@ -199,7 +185,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             home.mkdir()
             (home / ".zshrc").write_text("original")
             source, revision = self.make_source(root)
-            manifest = ComponentManifest("ready", (ComponentFile("dot_zshrc", "~/.zshrc", "base", ()),), frozenset({"base"}))
+            manifest = ComponentManifest("ready", (ComponentFile("~/.zshrc", "base", ()),), frozenset({"base"}))
             state_dir = root / "state"
             args = (manifest, set(), lambda _: None, source, home, home / ".config", state_dir, "owner")
             real_run = subprocess.run
@@ -228,9 +214,8 @@ class DotfileBootstrapTests(unittest.TestCase):
             home = root / "home"
             home.mkdir()
             source, revision = self.make_source(root)
-            base = ComponentFile("dot_zshrc", "~/.zshrc", "base", ())
-            personal = ComponentFile("dot_local/bin/install-proton-pass-cli",
-                                     "~/.local/bin/install-proton-pass-cli", "base", (), "personal")
+            base = ComponentFile("~/.zshrc", "base", ())
+            personal = ComponentFile("~/.local/bin/install-proton-pass-cli", "base", (), "personal")
             manifest = ComponentManifest("ready", (base, personal), frozenset({"base"}))
             state_dir = root / "state/nlz"
             query = lambda _: SimpleNamespace(state="installed")
@@ -272,7 +257,7 @@ class DotfileBootstrapTests(unittest.TestCase):
             subprocess.run(("git", "-C", str(source), "-c", "user.name=test", "-c", "user.email=test@example.invalid",
                             "commit", "-m", "template"), check=True, capture_output=True)
             revision = subprocess.check_output(("git", "-C", str(source), "rev-parse", "HEAD"), text=True).strip()
-            component = ComponentFile("dot_zshrc.tmpl", "~/.zshrc", "base", ())
+            component = ComponentFile("~/.zshrc", "base", ())
             manifest = ComponentManifest("ready", (component,), frozenset({"base"}))
             with self.assertRaisesRegex(BackupError, "differs between staging and destination"):
                 apply_initial_components(manifest, set(), lambda _: None, source, home, home / ".config",

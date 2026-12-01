@@ -21,9 +21,6 @@ from zypper_transaction import (
 class PackageModuleResult:
     exit_code: int
     messages: tuple[str, ...]
-    requests: tuple[PackageRequest, ...] = ()
-    installed: tuple[str, ...] = ()
-    unresolved: tuple[str, ...] = ()
 
 
 def run_package_module(
@@ -84,7 +81,6 @@ def run_package_module(
                                           terminal=terminal, run=run, zypper=zypper, sudo=sudo)
         messages = tuple([*(f"Installed: {name}" for name in transaction.verified),
                           *(f"Not installed: {name}" for name in transaction.unresolved)])
-        return PackageModuleResult(transaction.exit_code, messages, requests,
-                                   transaction.verified, transaction.unresolved)
+        return PackageModuleResult(transaction.exit_code, messages)
     except (RepositoryError, TransactionError, OSError, ValueError) as exc:
         return PackageModuleResult(3, (str(exc),))

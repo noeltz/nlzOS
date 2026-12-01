@@ -12,7 +12,6 @@ class ComponentError(ValueError):
 
 @dataclass(frozen=True)
 class ComponentFile:
-    source: str
     target: str
     profile: str
     requires: tuple[str, ...]
@@ -67,7 +66,7 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
             raise ComponentError(f"Invalid component activation: {target}.")
         sources.add(source)
         targets.add(target)
-        files.append(ComponentFile(source, target, profile, tuple(requires), activation))
+        files.append(ComponentFile(target, profile, tuple(requires), activation))
     return ComponentManifest(data["status"], tuple(files), frozenset(profiles))
 
 

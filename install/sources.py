@@ -14,8 +14,6 @@ class SourceManifestError(ValueError):
 @dataclass(frozen=True)
 class Source:
     name: str
-    operator: str
-    project: str
     base_url: str
     key_url: str | None = None
     priority: int | None = None
@@ -68,6 +66,6 @@ def load_sources(path: Path) -> tuple[Source, ...]:
             raise SourceManifestError(f"Duplicate project or base URL: {name}.")
         projects.add(item["project"])
         urls.add(item["base_url"])
-        result.append(Source(name, item["operator"], item["project"], item["base_url"],
+        result.append(Source(name, item["base_url"],
                              item.get("key_url"), priority))
     return tuple(result)

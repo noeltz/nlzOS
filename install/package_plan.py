@@ -15,7 +15,6 @@ class PlanError(ValueError):
 
 @dataclass(frozen=True)
 class RpmPlan:
-    present: tuple[str, ...]
     missing: tuple[str, ...]
     unknown: tuple[str, ...]
 
@@ -31,13 +30,13 @@ def plan_packages(manifest: PackageManifest, profiles: set[str], query: Callable
 
 def inventory_packages(names: Iterable[str], query: Callable) -> RpmPlan:
     """Classify each distinct RPM name once, in input order."""
-    present, missing, unknown = [], [], []
+    missing, unknown = [], []
     for name in dict.fromkeys(names):
         state = query(name).state
         if state == "installed":
-            present.append(name)
-        elif state == "absent":
+            continue
+        if state == "absent":
             missing.append(name)
         else:
             unknown.append(name)
-    return RpmPlan(tuple(present), tuple(missing), tuple(unknown))
+    return RpmPlan(tuple(missing), tuple(unknown))
