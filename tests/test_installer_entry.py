@@ -188,9 +188,9 @@ class InstallerEntryTests(unittest.TestCase):
 
     def test_user_source_is_not_prepared_before_base_verification(self):
         config = SimpleNamespace(user="owner", profiles=frozenset())
-        with patch("main._required_base_installed", return_value=(False, ["missing"])), \
+        with patch("main.query_rpm", return_value=SimpleNamespace(state="unknown")), \
              patch("main.prepare_dotfiles_source") as source:
-            with self.assertRaises(installer_main.UserConfigError):
+            with self.assertRaisesRegex(installer_main.UserConfigError, "Required base packages"):
                 installer_main._configure_user(ROOT, config)
             source.assert_not_called()
 

@@ -59,11 +59,9 @@ def prepare_dotfiles_source(repository: str, branch: str, destination: Path, res
 
 def run_user_config(*, user: str, home: Path, config_home: Path, state_home: Path,
                     source: Callable, binding: DotfileBinding, components: ComponentManifest,
-                    profiles: set[str], query: Callable, packages_verified: bool,
+                    profiles: set[str], query: Callable,
                     include_personal_tools: bool = False, reapply: bool = False) -> str:
     """Apply the first bound checkout after package and component prerequisites."""
-    if type(packages_verified) is not bool or not packages_verified:
-        raise UserConfigError("Package module prerequisites have not been verified.")
     if type(include_personal_tools) is not bool:
         raise UserConfigError("Personal-tool selection must be a boolean.")
     if type(reapply) is not bool:

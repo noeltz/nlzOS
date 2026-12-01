@@ -12,16 +12,15 @@ import re
 import stat
 import subprocess
 import tempfile
-from types import SimpleNamespace
 from typing import Callable
 
 try:
     from .dotfile_backup import BackupError, backup_rendered_targets
-    from .components import ComponentError, ComponentManifest, select_component_targets
+    from .components import ComponentError, ComponentManifest, select_component_targets, selected_component_files
     from .bootstrap_state import locked_bootstrap
 except ImportError:  # Direct execution from the install/ entry point.
     from dotfile_backup import BackupError, backup_rendered_targets
-    from components import ComponentError, ComponentManifest, select_component_targets
+    from components import ComponentError, ComponentManifest, select_component_targets, selected_component_files
     from bootstrap_state import locked_bootstrap
 
 
@@ -155,14 +154,11 @@ def run_initial_bootstrap(manifest: ComponentManifest, profiles: set[str], query
                           user: str, *, expected_revision: str | None = None, include_personal_tools: bool = False,
                           report: Callable[[str], None] = print, reapply: bool = False) -> str:
     """Perform one locked first bootstrap, or report its earlier completion."""
-    if manifest.status != "ready" or not profiles.issubset(manifest.profiles):
-        raise BackupError("Component manifest or selected profiles are not ready for bootstrap.")
     try:
-        targets = select_component_targets(manifest, profiles, lambda _: SimpleNamespace(state="installed"),
-                                           include_personal_tools=include_personal_tools)
+        files = selected_component_files(manifest, profiles, include_personal_tools=include_personal_tools)
     except ComponentError as exc:
         raise BackupError(str(exc)) from exc
-    selection = hashlib.sha256("\n".join(sorted(map(str, targets))).encode("utf-8")).hexdigest()
+    selection = hashlib.sha256("\n".join(sorted(str(item.relative_target) for item in files)).encode("utf-8")).hexdigest()
     with ExitStack() as stack:
         checkout = source
 

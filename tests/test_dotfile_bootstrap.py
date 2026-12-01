@@ -1,5 +1,6 @@
 """Exercise first-run rendering and backup without touching the real home."""
 
+import hashlib
 from pathlib import Path
 import shutil
 import json
@@ -133,12 +134,14 @@ class DotfileBootstrapTests(unittest.TestCase):
                                       home, home / ".config", state_dir, "owner", expected_revision=revision)
             pending = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertEqual(pending["status"], "pending")
+            self.assertEqual(pending["selection"], hashlib.sha256(b".zshrc").hexdigest())
             result = run_initial_bootstrap(manifest, set(), lambda _: SimpleNamespace(state="installed"), source,
                                            home, home / ".config", state_dir, "owner", expected_revision=revision,
                                            report=lambda _: None)
             self.assertEqual(result, "complete")
             done = json.loads((state_dir / "dotfile-bootstrap.json").read_text())
             self.assertEqual(done["bootstrap_id"], pending["bootstrap_id"])
+            self.assertEqual(done["selection"], pending["selection"])
             self.assertEqual(done["status"], "complete")
             self.assertEqual((state_dir / "backups" / done["bootstrap_id"] / ".zshrc").read_text(), "local")
             (home / ".zshrc").write_text("user edit after first run")

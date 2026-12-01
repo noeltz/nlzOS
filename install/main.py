@@ -67,7 +67,7 @@ def _configure_user(project_root: Path, config, *, include_personal_tools: bool 
         user=config.user, home=home, config_home=config_home,
         state_home=state_home, source=source, binding=binding,
         components=components, profiles=set(config.profiles),
-        query=lambda name: query_rpm(name, run_read_only), packages_verified=True,
+        query=lambda name: query_rpm(name, run_read_only),
         include_personal_tools=include_personal_tools, reapply=reapply,
     )
     if result == "complete" and not reapply:

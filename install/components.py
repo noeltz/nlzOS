@@ -17,6 +17,10 @@ class ComponentFile:
     requires: tuple[str, ...]
     activation: str = "base"
 
+    @property
+    def relative_target(self) -> Path:
+        return Path(self.target[2:])
+
 
 @dataclass(frozen=True)
 class ComponentManifest:
@@ -70,24 +74,28 @@ def load_component_manifest(path: Path, known_packages: set[str], profiles: set[
     return ComponentManifest(data["status"], tuple(files), frozenset(profiles))
 
 
-def select_component_targets(manifest: ComponentManifest, profiles: set[str], query: Callable,
-                             *, include_personal_tools: bool = False) -> tuple[Path, ...]:
-    """Select complete user targets only after their package prerequisites exist."""
+def selected_component_files(manifest: ComponentManifest, profiles: set[str], *,
+                             include_personal_tools: bool = False) -> tuple[ComponentFile, ...]:
+    """Select files independently of the current RPM inventory."""
     if manifest.status != "ready":
         raise ComponentError("Component manifest is incomplete; dotfile application is blocked.")
     if not profiles.issubset(manifest.profiles):
         raise ComponentError("Unknown component profile.")
-    selected = []
+    active_profiles = profiles | {"base"}
+    return tuple(item for item in manifest.files
+                 if item.profile in active_profiles
+                 and (item.activation != "personal" or include_personal_tools))
+
+
+def select_component_targets(manifest: ComponentManifest, profiles: set[str], query: Callable,
+                             *, include_personal_tools: bool = False) -> tuple[Path, ...]:
+    """Return selected targets only after their package prerequisites exist."""
+    files = selected_component_files(manifest, profiles, include_personal_tools=include_personal_tools)
     states = {}
-    for item in manifest.files:
-        if item.profile not in profiles | {"base"}:
-            continue
-        if item.activation == "personal" and not include_personal_tools:
-            continue
+    for item in files:
         for name in item.requires:
             if name not in states:
                 states[name] = query(name).state
             if states[name] != "installed":
                 raise ComponentError(f"Component {item.target} requires installed package {name}; state: {states[name]}.")
-        selected.append(Path(item.target[2:]))
-    return tuple(selected)
+    return tuple(item.relative_target for item in files)

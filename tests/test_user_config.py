@@ -10,7 +10,7 @@ from unittest.mock import patch
 
 from install.components import ComponentManifest
 from install.dotfile_binding import DotfileBinding, DotfileBindingError, load_dotfile_binding
-from install.user_config import UserConfigError, prepare_dotfiles_source, run_user_config
+from install.user_config import prepare_dotfiles_source, run_user_config
 
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -57,17 +57,13 @@ class UserConfigTests(unittest.TestCase):
             with self.assertRaises(DotfileBindingError):
                 load_dotfile_binding(path)
 
-    def test_unverified_package_module_never_applies(self):
+    def test_bootstrap_status_is_forwarded(self):
         kwargs = dict(user="owner", home=Path("/home/owner"), config_home=Path("/home/owner/.config"),
                       state_home=Path("/home/owner/.local/state"), source=lambda _: None,
                       binding=DotfileBinding("https://github.com/noeltz/dotfiles.git", "main", "ready"),
                       components=ComponentManifest("ready", (), frozenset({"base"})), profiles=set(),
-                      query=lambda _: SimpleNamespace(state="installed"), packages_verified=False)
+                      query=lambda _: SimpleNamespace(state="installed"))
         with patch("install.user_config.run_initial_bootstrap") as bootstrap:
-            with self.assertRaisesRegex(UserConfigError, "Package module prerequisites"):
-                run_user_config(**kwargs)
-            bootstrap.assert_not_called()
-            kwargs["packages_verified"] = True
             bootstrap.return_value = "complete"
             self.assertEqual(run_user_config(**kwargs), "complete")
             bootstrap.return_value = "already-complete"
@@ -78,7 +74,7 @@ class UserConfigTests(unittest.TestCase):
                       state_home=Path("/home/owner/.local/state"), source=lambda _: None,
                       binding=DotfileBinding("https://github.com/noeltz/dotfiles.git", "main", "ready"),
                       components=ComponentManifest("ready", (), frozenset({"base"})), profiles={"base"},
-                      query=lambda _: SimpleNamespace(state="installed"), packages_verified=True,
+                      query=lambda _: SimpleNamespace(state="installed"),
                       include_personal_tools=True, reapply=True)
         with patch("install.user_config.run_initial_bootstrap", return_value="complete") as bootstrap:
             self.assertEqual(run_user_config(**kwargs), "complete")
