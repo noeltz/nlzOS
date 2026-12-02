@@ -37,7 +37,8 @@ On a minimal Tumbleweed VM, run the bundled configuration and look for
 packages with `rpm -q audacious dms dux-greeter greetd mpv niri`. Reboot manually,
 select **Niri** in Dux Greeter, and run
 `systemctl --user is-active niri.service dms.service` in the session. Both should
-report `active`. Run the installer again to confirm refresh and upgrade still
+report `active`. In a stock Niri session, press **Super+T** to verify Alacritty
+opens. Run the installer again to confirm refresh and upgrade still
 run, but no profile package installation or desktop configuration changes are
 needed.
 For a failure check, use a custom config with a script that exits
@@ -89,7 +90,7 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 ## Package profiles
 
 The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
-(`audacious`, `dms`, `dux-greeter`, `greetd`, `kitty`, `libwayland-server0`,
+(`alacritty`, `audacious`, `dejavu-fonts`, `dms`, `dux-greeter`, `greetd`, `libwayland-server0`,
 `mpv`, `niri`, and `quickshell`). The explicit `quickshell` request selects the
 stable package available from `dux-repo`, rather than leaving the runtime
 provider choice to DMS dependencies. Review any conflicts in Zypper; the
@@ -105,10 +106,10 @@ No external dotfiles, user configuration, or gaming tools are installed. If you
 already start DMS from your Niri config, remove that autostart to avoid launching
 DMS twice.
 
-On a fresh system the installer derives `/etc/niri/config.kdl` from the
-packaged Niri defaults, changing **Super+T** to launch Kitty. Existing system
-and user configs are left alone. If your user config still binds Super+T to
-Alacritty, change that binding's `spawn "alacritty"` to `spawn "kitty"`.
+Niri's stock **Super+T** binding launches Alacritty. The desktop profile includes
+DejaVu fonts so a minimal installation has a system monospace font. nlzOS does
+not write the user session's Niri configuration or uninstall Kitty from an
+existing system. An existing custom Niri binding still takes precedence.
 
 For a base-only run, use a custom config with `default_profiles = ["base"]`
 and remove both Dux repository tables if you don't want them added. This does
