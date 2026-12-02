@@ -1,8 +1,8 @@
 # nlzOS V2
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
-Iteration 3 prepares the system and reconciles configured repositories. Version 1
-remains on `main` for reference.
+Iteration 4 prepares the system, reconciles repositories, and installs missing
+packages from selected profiles. Version 1 remains on `main` for reference.
 
 ## Run and validate
 
@@ -70,4 +70,30 @@ refreshed. Rerun to confirm no repository changes, then change `priority` and
 verify a single update. Change the configured URL for the same alias and verify
 nlzOS reports a conflict without changing the source. Remember that previously
 enabled repositories can participate in the initial `zypper dup` on later runs.
-Profile packages, hardware detection, and scripts are not applied yet.
+
+## Package profiles
+
+The bundled `base` profile requests no packages. To validate package selection
+on a VM, edit a copy of `config.toml`: replace `default_profiles` and the profile
+tables with the following, keeping the other top-level settings above the tables.
+
+```toml
+default_profiles = ["base", "tools"]
+
+[profiles.base]
+packages = ["tree"]
+
+[profiles.tools]
+packages = ["tree", "jq"]
+
+[profiles.unselected]
+packages = ["git"]
+```
+
+Run with `--config`. Expect `base` and `tools` to be active and only missing
+packages among `tree` and `jq` to be requested, each once. Review Zypper's
+proposal, including dependencies, before confirming. Rerun and confirm that no
+profile install is needed. Remove `tools` from `default_profiles` and verify
+`jq` remains installed. An unknown profile name or a package URL should be
+rejected before repository reconciliation. Hardware detection and script
+execution are not active yet.

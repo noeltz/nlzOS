@@ -1,4 +1,4 @@
-"""Load configuration and reconcile additional Zypper repositories."""
+"""Reconcile configured repositories and package profiles."""
 
 import argparse
 from pathlib import Path
@@ -83,6 +83,9 @@ def load_config(path):
     for name, profile in profiles.items():
         if not name.strip() or not isinstance(profile, dict) or not string_list(profile.get("packages")):
             raise ValueError(f"profile {name!r} must have a name and a list of package names")
+        for package in profile["packages"]:
+            if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", package) or package.lower().endswith(".rpm"):
+                raise ValueError(f"profile {name!r} requires a plain RPM package name, not {package!r}")
         if "detection" in profile and not string_list([profile["detection"]]):
             raise ValueError(f"profile {name!r} detection must be a non-empty string")
 
@@ -93,7 +96,7 @@ def load_config(path):
         if name not in profiles:
             raise ValueError(f"default_profiles references unknown profile {name!r}")
 
-    return (path.parent / directory).resolve(), repositories
+    return (path.parent / directory).resolve(), repositories, profiles, list(dict.fromkeys(defaults))
 
 
 def reconcile_repositories(repositories, console):
@@ -158,6 +161,46 @@ def reconcile_repositories(repositories, console):
         subprocess.run([ZYPPER, "refresh", "--", *refresh], check=True)
 
 
+def missing_packages(packages):
+    result = subprocess.run(
+        ["/usr/bin/rpm", "-qa", "--queryformat", "%{NAME}\n"],
+        capture_output=True, text=True, check=True,
+    )
+    if result.stderr.strip() or not result.stdout.strip():
+        raise ValueError(f"Could not read the installed RPM package list: {result.stderr.strip() or 'empty result'}")
+    installed = set(result.stdout.splitlines())
+    return [package for package in packages if package not in installed]
+
+
+def install_profiles(profiles, active_profiles, console):
+    console.print(Text(f"Active profiles: {', '.join(active_profiles) or 'none'}"))
+    packages = list(dict.fromkeys(
+        package for name in active_profiles for package in profiles[name]["packages"]
+    ))
+    if not packages:
+        console.print("No packages requested by active profiles.")
+        return
+
+    missing = missing_packages(packages)
+    if not missing:
+        console.print("All requested profile packages are already installed.")
+        return
+
+    console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
+    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
+    if result.returncode not in (0, 102):
+        raise ValueError(f"Zypper exited with status {result.returncode}; review the transaction output above")
+    remaining = missing_packages(packages)
+    if remaining:
+        raise ValueError(f"Requested packages are still missing: {', '.join(remaining)}")
+    console.print(Text(f"Installed profile packages: {', '.join(missing)}"))
+    reboot = subprocess.run([ZYPPER, "--quiet", "needs-rebooting"])
+    if result.returncode == 102 or reboot.returncode == 102:
+        console.print("Zypper recommends a reboot. Reboot manually when ready.")
+    if reboot.returncode not in (0, 102):
+        raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
     parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parents[1] / "config.toml")
@@ -172,7 +215,7 @@ def main():
 
     try:
         path = args.config.resolve()
-        script_directory, repositories = load_config(path)
+        script_directory, repositories, profiles, active_profiles = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
         Console(stderr=True).print(Text(f"Could not load configuration {args.config}: {error}", style="red"))
         return 2
@@ -188,7 +231,16 @@ def main():
         Console(stderr=True).print(Text(f"Repository management stopped: {error}", style="red"))
         return 1
 
-    console.print("System preparation and repository reconciliation complete.")
+    try:
+        install_profiles(profiles, active_profiles, console)
+    except subprocess.CalledProcessError as error:
+        Console(stderr=True).print(Text(f"Package management stopped: RPM exited with status {error.returncode}. {error.stderr.strip()}", style="red"))
+        return 1
+    except (OSError, ValueError) as error:
+        Console(stderr=True).print(Text(f"Package management stopped: {error}", style="red"))
+        return 1
+
+    console.print("System preparation, repository reconciliation, and package profiles complete.")
     return 0
 
 
