@@ -76,21 +76,37 @@ try:
 
     original = target.read_bytes()
     desired = tomllib.loads(template.read_text())["default_session"]
-    data = tomllib.loads(original.decode("utf-8"))
+    updated = original
+    try:
+        data = tomllib.loads(original.decode("utf-8"))
+    except tomllib.TOMLDecodeError:
+        # Some greetd configs ship the string next without TOML quotes.
+        terminal = re.search(rb'(?m)^\[terminal\][ \t]*(?:#[^\r\n]*)?\r?\n((?:(?![ \t]*\[)[^\n]*\n)*)', original)
+        if terminal is None:
+            raise
+        body, count = re.subn(rb'(?m)^([ \t]*vt[ \t]*=[ \t]*)next(?=[ \t]*(?:#|\r?$))',
+                              rb'\g<1>"next"', terminal[1])
+        if count != 1:
+            raise
+        updated = original[:terminal.start(1)] + body + original[terminal.end(1):]
+        data = tomllib.loads(updated.decode("utf-8"))
+        if data.get("terminal", {}).get("vt") != "next":
+            raise ValueError("could not safely repair the terminal setting")
     session = data.get("default_session")
     if not isinstance(session, dict) or session.get("user") != desired["user"]:
         raise ValueError(f"unexpected default session user in {target}; review it before rerunning")
-    if session.get("command") == desired["command"]:
-        sys.exit(0)
-    if session.get("command") != "/usr/bin/dms-greeter --command niri":
-        raise ValueError(f"unexpected default session command in {target}; review it before rerunning")
+    if session.get("command") != desired["command"]:
+        if session.get("command") != "/usr/bin/dms-greeter --command niri":
+            raise ValueError(f"unexpected default session command in {target}; review it before rerunning")
+        old = b'"/usr/bin/dms-greeter --command niri"'
+        pattern = rb'(?m)^([ \t]*command[ \t]*=[ \t]*)' + re.escape(old) + rb'(?=[ \t]*(?:#|\r?$))'
+        updated, count = re.subn(pattern, rb'\g<1>"' + desired["command"].encode() + b'"', updated)
+        session["command"] = desired["command"]
+        if count != 1 or tomllib.loads(updated.decode("utf-8")) != data:
+            raise ValueError(f"could not safely update the default session command in {target}")
 
-    old = b'"/usr/bin/dms-greeter --command niri"'
-    pattern = rb'(?m)^([ \t]*command[ \t]*=[ \t]*)' + re.escape(old) + rb'(?=[ \t]*(?:#|\r?$))'
-    updated, count = re.subn(pattern, rb'\g<1>"' + desired["command"].encode() + b'"', original)
-    session["command"] = desired["command"]
-    if count != 1 or tomllib.loads(updated.decode("utf-8")) != data:
-        raise ValueError(f"could not safely update the default session command in {target}")
+    if updated == original:
+        sys.exit(0)
 
     metadata = target.stat()
     with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
@@ -103,7 +119,9 @@ try:
             os.replace(temporary, target)
         finally:
             temporary.unlink(missing_ok=True)
-    print(f"Updated the RPM-generated greeter command in {target}.")
+    print(f"Updated the packaged greeter settings in {target}.")
+except tomllib.TOMLDecodeError as error:
+    sys.exit(f"Desktop setup: invalid greetd TOML in {target}: {error}")
 except (OSError, ValueError) as error:
     sys.exit(f"Desktop setup: {error}")
 PY
