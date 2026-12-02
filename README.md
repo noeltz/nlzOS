@@ -1,8 +1,8 @@
 # nlzOS V2
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
-Iteration 5 prepares the system, reconciles repositories, and installs missing
-packages from configured and hardware-selected profiles. Version 1 remains on
+Iteration 6 prepares the system, reconciles repositories, installs missing
+profile packages, and runs configured shell scripts. Version 1 remains on
 `main` for reference.
 
 ## Run and validate
@@ -96,7 +96,9 @@ packages among `tree` and `jq` to be requested, each once. Review Zypper's
 proposal, including dependencies, before confirming. Rerun and confirm that no
 profile install is needed. Remove `tools` from `default_profiles` and verify
 `jq` remains installed. An unknown profile name or a package URL should be
-rejected before repository reconciliation. Script execution is not active yet.
+rejected before repository reconciliation. Create the configured script
+directory first when running with a custom TOML file (`mkdir -p scripts` in
+the directory containing that TOML for the default relative path).
 
 ## Automatic profiles
 
@@ -117,3 +119,16 @@ type. Fingerprint detection is independent: set the top-level
 format. A match indicates presence, not driver support. Unlisted and non-USB
 readers do not activate the profile. The bundled config opts into neither
 automatic profiles nor fingerprint IDs.
+
+## Shell scripts
+
+After package setup, nlzOS runs the `.sh` files directly inside `script_directory`
+in filename order with Bash. Subdirectories are ignored. Scripts run as root
+with the installer's working directory unchanged; use only trusted scripts.
+`INSTALLER_ACTIVE_PROFILES` contains the selected names separated by spaces
+(for example, `base kvm`). Profile names cannot contain whitespace.
+
+Scripts run on every execution and must handle repeat runs themselves. A
+nonzero exit stops the installer before the next script. An empty directory
+does nothing. The bundled config also allows its default `scripts` directory
+to be absent; custom configurations require the directory to exist.

@@ -1,6 +1,7 @@
-"""Reconcile configured repositories and package profiles."""
+"""Apply the nlzOS post-installation configuration."""
 
 import argparse
+import os
 from pathlib import Path
 import re
 import subprocess
@@ -17,6 +18,7 @@ except ImportError as error:
 
 
 ZYPPER = "/usr/bin/zypper"
+DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
 VM_DETECTIONS = {"oracle": "virtualbox", "vmware": "vmware", "kvm": "kvm", "microsoft": "hyperv"}
 DETECTIONS = {"laptop", "fingerprint", *VM_DETECTIONS.values()}
 PORTABLE_CHASSIS = {8, 9, 10, 14, 30, 31, 32}
@@ -86,6 +88,8 @@ def load_config(path):
     for name, profile in profiles.items():
         if not name.strip() or not isinstance(profile, dict) or not string_list(profile.get("packages")):
             raise ValueError(f"profile {name!r} must have a name and a list of package names")
+        if any(character.isspace() for character in name):
+            raise ValueError(f"profile name {name!r} must not contain whitespace")
         for package in profile["packages"]:
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", package) or package.lower().endswith(".rpm"):
                 raise ValueError(f"profile {name!r} requires a plain RPM package name, not {package!r}")
@@ -260,9 +264,30 @@ def install_profiles(profiles, active_profiles, console):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
 
+def run_scripts(directory, active_profiles, console, *, allow_missing=False):
+    try:
+        entries = list(directory.iterdir())
+    except FileNotFoundError:
+        if not allow_missing:
+            raise
+        entries = []
+
+    scripts = sorted(entry for entry in entries if entry.suffix == ".sh" and entry.is_file())
+    if not scripts:
+        console.print("No shell scripts to run.")
+        return
+
+    environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
+    for index, script in enumerate(scripts, start=1):
+        console.print(Text(f"Running script {index}/{len(scripts)}: {script.name}"))
+        result = subprocess.run(["/bin/bash", "--", str(script)], env=environment)
+        if result.returncode:
+            raise ValueError(f"{script.name} exited with status {result.returncode}; later scripts were not run")
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
-    parser.add_argument("--config", type=Path, default=Path(__file__).resolve().parents[1] / "config.toml")
+    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
     console = Console()
     console.print(Text(
@@ -302,7 +327,16 @@ def main():
         Console(stderr=True).print(Text(f"Package management stopped: {error}", style="red"))
         return 1
 
-    console.print("System preparation, repository reconciliation, and package profiles complete.")
+    try:
+        run_scripts(
+            script_directory, active_profiles, console,
+            allow_missing=path == DEFAULT_CONFIG and script_directory == DEFAULT_CONFIG.parent / "scripts",
+        )
+    except (OSError, ValueError) as error:
+        Console(stderr=True).print(Text(f"Script execution stopped: {error}", style="red"))
+        return 1
+
+    console.print("System preparation, repository reconciliation, package profiles, and shell scripts complete.")
     return 0
 
 
