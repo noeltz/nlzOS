@@ -54,6 +54,12 @@ busctl --user --timeout=10s call \
 A reply such as `v u 0` confirms the portal is reachable; `0` means no color
 preference is set.
 
+Run `dms doctor` from Alacritty opened in Niri, not from SSH or a text console.
+It checks the calling shell's environment: `XDG_SESSION_TYPE=tty` is expected
+outside the graphical session. Inside Niri, check with
+`printenv XDG_SESSION_TYPE WAYLAND_DISPLAY`; expect `wayland` and a Wayland socket
+name. Do not set `XDG_SESSION_TYPE` globally to silence the warning.
+
 For a failure check, use a custom config with a script that exits
 nonzero, followed by one that prints a message. Expect `Run stopped: Script
 execution`, no output from the later script, and a nonzero installer exit.
@@ -103,8 +109,10 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 ## Package profiles
 
 The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
-(`alacritty`, `audacious`, `dejavu-fonts`, `dms`, `dux-greeter`, `greetd`, `libwayland-server0`,
-`mpv`, `niri`, `quickshell`, `xdg-desktop-portal`, and `xdg-desktop-portal-gtk`).
+(`alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
+`dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
+`mpv`, `niri`, `power-profiles-daemon`, `quickshell`, `xdg-desktop-portal`, and
+`xdg-desktop-portal-gtk`). Matugen comes from the existing `dux-repo` source.
 The explicit `quickshell` request selects the
 stable package available from `dux-repo`, rather than leaving the runtime
 provider choice to DMS dependencies. Review any conflicts in Zypper; the

@@ -21,8 +21,9 @@ packages = ["jq", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
-    "alacritty", "audacious", "dejavu-fonts", "dms", "dux-greeter", "greetd",
-    "libwayland-server0", "mpv", "niri", "quickshell",
+    "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
+    "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
+    "matugen", "mpv", "niri", "power-profiles-daemon", "quickshell",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
 ]
 
