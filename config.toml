@@ -29,7 +29,8 @@ packages = ["jq", "ripgrep", "rsync"]
 [profiles.desktop]
 packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
-    "dolphin", "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
+    "dbus-1-daemon", "dconf", "dolphin", "dux-greeter", "glib2-tools", "greetd",
+    "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
     "kitty", "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",

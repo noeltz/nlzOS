@@ -40,6 +40,8 @@ then run `chezmoi apply` as your regular user.
 Bootstrap installs the latest Nerdwand Mono Nerd Font TTFs into the user's
 font directory before applying the standard configs. Alacritty uses that
 family. This is a user install, not a system-wide font change.
+Desktop bootstrap also uses it for the user's GSettings, GTK, QtEngine, and
+DMS defaults. Reopen applications and restart DMS to pick up the changes.
 
 For QEMU/KVM validation, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
