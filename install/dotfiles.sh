@@ -26,5 +26,5 @@ if [[ ! -f $tmp/source/.chezmoiignore.tmpl ]]; then
     echo 'The dotfiles default branch does not support bootstrap yet.' >&2
     exit 1
 fi
-"${cm[@]}" apply --force --exclude=scripts,remove >&2
+"${cm[@]}" apply --force --exclude=remove >&2
 echo 'Applied bootstrap defaults; chezmoi is not connected'

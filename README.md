@@ -37,6 +37,10 @@ binary stays installed. To connect later and apply your personal profile, run
 `chezmoi init https://github.com/noeltz/dotfiles.git`, review `chezmoi diff`,
 then run `chezmoi apply` as your regular user.
 
+Bootstrap installs the latest Nerdwand Mono Nerd Font TTFs into the user's
+font directory before applying the standard configs. Alacritty uses that
+family. This is a user install, not a system-wide font change.
+
 For QEMU/KVM validation, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
 start without a usable output and leave the console black.
@@ -141,7 +145,8 @@ that autostart with the packaged DMS user service.
 
 The bootstrap **Super+T** binding launches Alacritty. The desktop profile includes
 DejaVu fonts so a minimal installation has a system monospace font. nlzOS does
-not uninstall Kitty or overwrite unmanaged Niri `custom/` fragments.
+also ships Kitty as an alternative terminal and does not overwrite unmanaged
+Niri `custom/` fragments.
 
 For a base-only run, use a custom config with `default_profiles = ["base"]`
 and remove the `kvm` profile if it would otherwise match. Remove the community

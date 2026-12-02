@@ -30,14 +30,14 @@ packages = ["jq", "ripgrep", "rsync"]
 packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
     "dolphin", "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
-    "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell",
+    "kitty", "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
 ]
 
 [profiles.cli]
 packages = [
-    "bat", "btop", "curl", "dust", "eza", "fd", "fzf", "git", "less",
+    "bat", "btop", "curl", "dust", "eza", "fastfetch", "fd", "fzf", "git", "less",
     "micro-editor", "openssh-clients", "sheldon", "starship", "tealdeer",
     "unzip", "zoxide", "zsh",
 ]
