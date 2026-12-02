@@ -5,3 +5,6 @@ fingerprint_usb_ids = []
 
 [profiles.base]
 packages = ["jq", "ripgrep", "rsync"]
+
+[profiles.development]
+packages = ["git", "neovim", "ShellCheck"]

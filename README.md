@@ -77,8 +77,17 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 The bundled `base` profile installs three command-line tools from V1: `jq`,
 `ripgrep`, and `rsync`. Desktop setup, third-party repositories, dotfiles, and
-gaming tools are not migrated. To validate profile selection on a VM, edit a
-copy of `config.toml`: replace `default_profiles` and the profile
+gaming tools are not migrated.
+
+The opt-in `development` profile requests `git`, `neovim`, and `ShellCheck`.
+To enable it, copy `config.toml`, set `default_profiles = ["base", "development"]`,
+and run the installer with `--config` pointing to the copy. Create the `scripts`
+directory next to the copied config if it does not exist. Verify the packages
+with `rpm -q git neovim ShellCheck` and rerun to confirm no profile install is
+needed. Docker and Zed are not included.
+
+To validate package deduplication on a VM, edit a copy of `config.toml`:
+replace `default_profiles` and the profile
 tables with the following, keeping the other top-level settings above the tables.
 
 ```toml
