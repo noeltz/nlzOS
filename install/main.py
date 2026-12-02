@@ -12,6 +12,7 @@ from xml.etree import ElementTree
 
 try:
     from rich.console import Console
+    from rich.table import Table
     from rich.text import Text
 except ImportError as error:
     sys.exit(f"nlzOS: Could not start Rich from the Tumbleweed runtime: {error}")
@@ -112,7 +113,7 @@ def load_config(path):
     return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}
 
 
-def detect_hardware(usb_ids, console):
+def detect_hardware(usb_ids, console, summary):
     matches = set()
     virtualization = "unavailable"
     try:
@@ -158,13 +159,15 @@ def detect_hardware(usb_ids, console):
             matches.add("fingerprint")
             fingerprint = f"matched USB IDs: {', '.join(sorted(found))}"
 
-    console.print(Text(f"Virtualization: {virtualization}\nLaptop: {laptop}\nFingerprint: {fingerprint}"))
+    summary["Hardware"] = f"Virtualization: {virtualization}\nLaptop: {laptop}\nFingerprint: {fingerprint}"
+    console.print(Text(summary["Hardware"]))
     return matches
 
 
-def reconcile_repositories(repositories, console):
+def reconcile_repositories(repositories, console, summary):
     if not repositories:
         console.print("No additional repositories configured.")
+        summary["Repositories"] = "None configured"
         return
 
     listing = subprocess.run(
@@ -191,6 +194,8 @@ def reconcile_repositories(repositories, console):
             raise ValueError(f"repository {alias!r} does not have GPG checking enabled; review its settings before rerunning")
 
     refresh = []
+    changes_made = []
+    summary["Repositories"] = "No changes confirmed"
     for desired in repositories:
         alias, url = desired["alias"], desired["url"]
         repo = current.get(alias)
@@ -209,19 +214,25 @@ def reconcile_repositories(repositories, console):
         if repo is None:
             console.print(Text(f"Adding repository {alias}."))
             subprocess.run([ZYPPER, "addrepo", "--gpgcheck", *options, "--", url, alias], check=True)
+            changes_made.append(f"Added {alias}")
         elif options:
             console.print(Text(f"Updating repository {alias}: {', '.join(changes)}."))
             subprocess.run([ZYPPER, "modifyrepo", *options, "--", alias], check=True)
+            changes_made.append(f"Updated {alias}")
         else:
             console.print(Text(f"Repository {alias} is already correct."))
             continue
 
+        summary["Repositories"] = "\n".join(changes_made)
         if desired.get("enabled", repo is None or repo.get("enabled") == "1"):
             refresh.append(alias)
 
     if refresh:
         console.print(Text(f"Refreshing changed repositories: {', '.join(refresh)}."))
         subprocess.run([ZYPPER, "refresh", "--", *refresh], check=True)
+        summary["Repositories"] += f"\nRefreshed: {', '.join(refresh)}"
+    if not changes_made:
+        summary["Repositories"] = "Already correct"
 
 
 def missing_packages(packages):
@@ -235,18 +246,20 @@ def missing_packages(packages):
     return [package for package in packages if package not in installed]
 
 
-def install_profiles(profiles, active_profiles, console):
+def install_profiles(profiles, active_profiles, console, summary):
     console.print(Text(f"Active profiles: {', '.join(active_profiles) or 'none'}"))
     packages = list(dict.fromkeys(
         package for name in active_profiles for package in profiles[name]["packages"]
     ))
     if not packages:
         console.print("No packages requested by active profiles.")
+        summary["Profile packages"] = "None requested"
         return
 
     missing = missing_packages(packages)
     if not missing:
         console.print("All requested profile packages are already installed.")
+        summary["Profile packages"] = "Already installed"
         return
 
     console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
@@ -257,14 +270,16 @@ def install_profiles(profiles, active_profiles, console):
     if remaining:
         raise ValueError(f"Requested packages are still missing: {', '.join(remaining)}")
     console.print(Text(f"Installed profile packages: {', '.join(missing)}"))
+    summary["Profile packages"] = f"Installed: {', '.join(missing)}"
     reboot = subprocess.run([ZYPPER, "--quiet", "needs-rebooting"])
     if result.returncode == 102 or reboot.returncode == 102:
+        summary["Reboot"] = "Recommended; reboot manually when ready"
         console.print("Zypper recommends a reboot. Reboot manually when ready.")
     if reboot.returncode not in (0, 102):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
 
-def run_scripts(directory, active_profiles, console, *, allow_missing=False):
+def run_scripts(directory, active_profiles, console, summary, *, allow_missing=False):
     try:
         entries = list(directory.iterdir())
     except FileNotFoundError:
@@ -275,14 +290,18 @@ def run_scripts(directory, active_profiles, console, *, allow_missing=False):
     scripts = sorted(entry for entry in entries if entry.suffix == ".sh" and entry.is_file())
     if not scripts:
         console.print("No shell scripts to run.")
+        summary["Scripts"] = "None found"
         return
 
     environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
+    completed = []
     for index, script in enumerate(scripts, start=1):
         console.print(Text(f"Running script {index}/{len(scripts)}: {script.name}"))
         result = subprocess.run(["/bin/bash", "--", str(script)], env=environment)
         if result.returncode:
             raise ValueError(f"{script.name} exited with status {result.returncode}; later scripts were not run")
+        completed.append(script.name)
+        summary["Scripts"] = f"Completed {len(completed)}/{len(scripts)}: {', '.join(completed)}"
 
 
 def main():
@@ -290,6 +309,25 @@ def main():
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
     console = Console()
+    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts"), "Not reached")
+    summary["Reboot"] = os.environ.get("NLZOS_BOOTSTRAP_REBOOT", "Not checked by bootstrap")
+
+    def show_summary(title, style):
+        table = Table(title=title, title_style=style, border_style="magenta")
+        table.add_column("Stage", style="bold")
+        table.add_column("Result")
+        for label, value in summary.items():
+            table.add_row(label, Text(value))
+        console.print(table)
+
+    def heading(stage):
+        console.rule(stage, style="magenta")
+
+    def stopped(stage, error, code=1):
+        Console(stderr=True).print(Text(f"{stage} stopped: {error}", style="red"))
+        show_summary(f"Run stopped: {stage}", "bold red")
+        return code
+
     console.print(Text(
         "+-------------+\n"
         "|  n l z O S  |\n"
@@ -297,46 +335,54 @@ def main():
         style="bold magenta",
     ))
 
+    heading("Configuration")
     try:
         path = args.config.resolve()
         script_directory, repositories, profiles, defaults, usb_ids = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
-        Console(stderr=True).print(Text(f"Could not load configuration {args.config}: {error}", style="red"))
-        return 2
+        return stopped("Configuration", f"could not load {args.config}: {error}", 2)
 
     console.print(Text(f"Configuration loaded: {path}"))
     console.print(Text(f"Script directory: {script_directory}"))
+    heading("Repositories")
+    summary["Repositories"] = "No changes confirmed"
     try:
-        reconcile_repositories(repositories, console)
+        reconcile_repositories(repositories, console, summary)
     except subprocess.CalledProcessError as error:
-        Console(stderr=True).print(Text(f"Repository management stopped: Zypper exited with status {error.returncode}. Review the repository status and Zypper output.", style="red"))
-        return 1
+        return stopped("Repository management", f"Zypper exited with status {error.returncode}. Review its output.")
     except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
-        Console(stderr=True).print(Text(f"Repository management stopped: {error}", style="red"))
-        return 1
+        return stopped("Repository management", error)
 
-    hardware = detect_hardware(usb_ids, console)
+    heading("Hardware and profiles")
+    summary["Hardware"] = "Detection incomplete"
+    try:
+        with console.status("Checking hardware…", spinner_style="magenta"):
+            hardware = detect_hardware(usb_ids, console, summary)
+    except (OSError, ValueError) as error:
+        return stopped("Hardware detection", error)
     automatic = [name for name, profile in profiles.items() if profile.get("detection") in hardware]
     active_profiles = list(dict.fromkeys([*defaults, *automatic]))
+    summary["Active profiles"] = ", ".join(active_profiles) or "None"
+    heading("Profile packages")
+    summary["Profile packages"] = "No installs confirmed"
     try:
-        install_profiles(profiles, active_profiles, console)
+        install_profiles(profiles, active_profiles, console, summary)
     except subprocess.CalledProcessError as error:
-        Console(stderr=True).print(Text(f"Package management stopped: RPM exited with status {error.returncode}. {error.stderr.strip()}", style="red"))
-        return 1
+        return stopped("Package management", f"RPM exited with status {error.returncode}. {error.stderr.strip()}")
     except (OSError, ValueError) as error:
-        Console(stderr=True).print(Text(f"Package management stopped: {error}", style="red"))
-        return 1
+        return stopped("Package management", error)
 
+    heading("Shell scripts")
+    summary["Scripts"] = "None completed"
     try:
         run_scripts(
-            script_directory, active_profiles, console,
+            script_directory, active_profiles, console, summary,
             allow_missing=path == DEFAULT_CONFIG and script_directory == DEFAULT_CONFIG.parent / "scripts",
         )
     except (OSError, ValueError) as error:
-        Console(stderr=True).print(Text(f"Script execution stopped: {error}", style="red"))
-        return 1
+        return stopped("Script execution", error)
 
-    console.print("System preparation, repository reconciliation, package profiles, and shell scripts complete.")
+    show_summary("Installation complete", "bold magenta")
     return 0
 
 

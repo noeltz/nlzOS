@@ -1,9 +1,9 @@
 # nlzOS V2
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
-Iteration 6 prepares the system, reconciles repositories, installs missing
-profile packages, and runs configured shell scripts. Version 1 remains on
-`main` for reference.
+nlzOS prepares the system, reconciles repositories, installs missing profile
+packages, and runs configured shell scripts. Version 1 remains on `main` for
+reference.
 
 ## Run and validate
 
@@ -25,18 +25,17 @@ sudo ./install/install.sh  # As root: refresh and perform a real snapshot upgrad
 sudo ./install/install.sh --config /path/to/config.toml
 ```
 
-1. Verify that the repository refresh runs before the distribution upgrade.
-   If a refresh fails, the script should exit without attempting the upgrade.
-2. Read Zypper's proposed transaction before confirming. A snapshot upgrade can
-   replace or remove packages. Abort if the proposal is unexpected, and do not
-   accept unknown signing keys without independently verifying the fingerprint.
-3. If the upgrade succeeds, confirm that only missing runtime packages are
-   installed. Check for the reboot status, purple banner, and configuration
-   path. Rerun to confirm refresh and upgrade still run but runtime installation
-   is skipped once both packages are present.
-4. Try an alternate TOML file in another directory. Check that `script_directory`
-   is resolved relative to that TOML file. Try malformed TOML and confirm that
-   nlzOS reports the error and exits nonzero.
+Review Zypper's proposal before confirming: an upgrade can replace or remove
+packages. Verify unfamiliar signing-key fingerprints independently.
+
+For a VM smoke check, run the bundled configuration and look for `Installation
+complete`, no configured repositories, no requested profile packages, and no
+scripts. For a failure check, use a custom config with a script that exits
+nonzero, followed by one that prints a message. Expect `Run stopped: Script
+execution`, no output from the later script, and a nonzero installer exit.
+The summary reports confirmed work only; bootstrap failures are reported by
+Bash before Rich is available. The reboot row reflects Zypper's checks, not
+changes made by arbitrary shell scripts.
 
 The bootstrap uses the machine's enabled repositories and existing signature
 settings. It does not import arbitrary keys automatically or force conflict

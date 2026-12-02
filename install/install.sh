@@ -86,11 +86,14 @@ case $reboot_status in
     0|102) ;;
     *) fail "$reboot_status" 'Zypper could not check reboot status.' ;;
 esac
+NLZOS_BOOTSTRAP_REBOOT='Not flagged by Zypper'
 if (( upgrade_status == 102 || runtime_status == 102 || reboot_status == 102 )); then
+    NLZOS_BOOTSTRAP_REBOOT='Recommended; reboot manually when ready'
     status 'Zypper recommends a reboot. Reboot manually when ready.'
 else
     status 'Zypper did not flag a reboot.'
 fi
 
 [[ -x /usr/bin/python3.13 ]] || fail 1 'The runtime interpreter is missing at /usr/bin/python3.13.'
+export NLZOS_BOOTSTRAP_REBOOT
 exec /usr/bin/python3.13 -IB "$installer_dir/main.py" "$@"
