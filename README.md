@@ -2,22 +2,22 @@
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
 nlzOS prepares the system, reconciles repositories, installs missing profile
-packages, and runs configured shell scripts. Version 1 remains on `main` for
-reference.
+packages, and runs configured shell scripts. V2 is the current release on
+`main`. Version 1 is preserved on the `legacy` branch.
 
 ## Run and validate
 
-From an interactive terminal on Tumbleweed, run the current `v2` archive
-without cloning the repository:
+From an interactive terminal on Tumbleweed, run as your normal user:
 
 ```bash
-( work=$(mktemp -d) && trap 'rm -rf -- "$work"' EXIT && curl -fsSL https://codeload.github.com/noeltz/nlzOS/tar.gz/refs/heads/v2 -o "$work/nlzos.tar.gz" && tar -xzf "$work/nlzos.tar.gz" -C "$work" --strip-components=1 && sudo bash "$work/install/install.sh" )
+curl -fO https://noeltz.github.io/nlzOS/i && bash i
 ```
 
-This performs a real system upgrade and runs the downloaded code as root. To
-inspect the files before running them, use a checkout instead.
+The launcher downloads the current `main` archive as your normal user, then
+uses `sudo` to run the installer. This performs a real `zypper dup` and runs
+downloaded code as root. To inspect the files first, use a checkout instead.
 
-If you already have the `v2` branch checked out:
+If you already have `main` checked out:
 
 ```bash
 ./install/install.sh       # As a regular user: expect an error before Zypper runs.
