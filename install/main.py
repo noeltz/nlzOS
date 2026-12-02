@@ -1,9 +1,13 @@
-"""Load the nlzOS configuration after system preparation."""
+"""Load configuration and reconcile additional Zypper repositories."""
 
 import argparse
 from pathlib import Path
+import re
+import subprocess
 import sys
 import tomllib
+from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 try:
     from rich.console import Console
@@ -12,10 +16,54 @@ except ImportError as error:
     sys.exit(f"nlzOS: Could not start Rich from the Tumbleweed runtime: {error}")
 
 
+ZYPPER = "/usr/bin/zypper"
+REPOSITORY_FLAGS = {
+    "name": "--name",
+    "enabled": ("--disable", "--enable"),
+    "autorefresh": ("--no-refresh", "--refresh"),
+    "priority": "--priority",
+}
+
+
 def string_list(value):
     return isinstance(value, list) and all(
         isinstance(item, str) and item.strip() for item in value
     )
+
+
+def validate_repositories(repositories):
+    if not isinstance(repositories, list):
+        raise ValueError("repositories must be an array of tables")
+
+    aliases = set()
+    for repository in repositories:
+        if not isinstance(repository, dict):
+            raise ValueError("repositories must be an array of tables")
+        alias = repository.get("alias")
+        if (not isinstance(alias, str) or not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_.-]*", alias)
+                or alias.isdecimal()):
+            raise ValueError("repository alias must use letters, digits, underscores, dots or hyphens, and must not be a number")
+        if alias in aliases:
+            raise ValueError(f"duplicate repository alias {alias!r}")
+        aliases.add(alias)
+        unknown = repository.keys() - {"alias", "url", *REPOSITORY_FLAGS}
+        if unknown:
+            raise ValueError(f"repository {alias!r} has unknown fields: {', '.join(sorted(unknown))}")
+
+        url = repository.get("url")
+        if not isinstance(url, str) or not url.startswith("https://") or re.search(r"[\s\x00-\x1f\x7f\\]", url):
+            raise ValueError(f"repository {alias!r} requires a direct HTTPS URL")
+        parsed = urlsplit(url)
+        if not parsed.hostname or parsed.username is not None or "#" in url or "?" in url or parsed.path.rstrip("/").lower().endswith(".repo"):
+            raise ValueError(f"repository {alias!r} requires a direct HTTPS URL without credentials, queries, or fragments")
+
+        if "name" in repository and not string_list([repository["name"]]):
+            raise ValueError(f"repository {alias!r} name must be a non-empty string")
+        for field in ("enabled", "autorefresh"):
+            if field in repository and type(repository[field]) is not bool:
+                raise ValueError(f"repository {alias!r} {field} must be a boolean")
+        if "priority" in repository and (type(repository["priority"]) is not int or not 1 <= repository["priority"] <= 2_147_483_647):
+            raise ValueError(f"repository {alias!r} priority must be a positive 32-bit integer")
 
 
 def load_config(path):
@@ -27,10 +75,7 @@ def load_config(path):
         raise ValueError("script_directory must be a non-empty path string")
 
     repositories = config.get("repositories")
-    if not isinstance(repositories, list) or not all(
-        isinstance(repository, dict) for repository in repositories
-    ):
-        raise ValueError("repositories must be an array of tables")
+    validate_repositories(repositories)
 
     profiles = config.get("profiles")
     if not isinstance(profiles, dict):
@@ -48,7 +93,69 @@ def load_config(path):
         if name not in profiles:
             raise ValueError(f"default_profiles references unknown profile {name!r}")
 
-    return (path.parent / directory).resolve()
+    return (path.parent / directory).resolve(), repositories
+
+
+def reconcile_repositories(repositories, console):
+    if not repositories:
+        console.print("No additional repositories configured.")
+        return
+
+    listing = subprocess.run(
+        [ZYPPER, "--xmlout", "--no-refresh", "repos", "--uri"],
+        stdout=subprocess.PIPE, check=True,
+    )
+    repo_list = ElementTree.fromstring(listing.stdout).find("repo-list")
+    if repo_list is None:
+        raise ValueError("Zypper did not return a repository list")
+    current = {repo.attrib["alias"]: repo for repo in repo_list.findall("repo")}
+
+    # Check every existing alias before making any changes.
+    for desired in repositories:
+        alias, url = desired["alias"], desired["url"]
+        if alias not in current:
+            continue
+        repo = current[alias]
+        urls = [item.text or "" for item in repo.findall("url")]
+        if [item.rstrip("/") for item in urls] != [url.rstrip("/")]:
+            raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but configuration requests {url!r}; no source was changed")
+        if repo.get("gpgcheck") != "1" or not any(
+            repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")
+        ):
+            raise ValueError(f"repository {alias!r} does not have GPG checking enabled; review its settings before rerunning")
+
+    refresh = []
+    for desired in repositories:
+        alias, url = desired["alias"], desired["url"]
+        repo = current.get(alias)
+        options = []
+        changes = []
+        for field, flags in REPOSITORY_FLAGS.items():
+            if field not in desired:
+                continue
+            value = desired[field]
+            expected = str(int(value)) if isinstance(value, bool) else str(value)
+            if repo is not None and repo.get(field) == expected:
+                continue
+            changes.append(f"{field}={value!r}")
+            options.extend([flags[int(value)]] if isinstance(flags, tuple) else [flags, expected])
+
+        if repo is None:
+            console.print(Text(f"Adding repository {alias}."))
+            subprocess.run([ZYPPER, "addrepo", "--gpgcheck", *options, "--", url, alias], check=True)
+        elif options:
+            console.print(Text(f"Updating repository {alias}: {', '.join(changes)}."))
+            subprocess.run([ZYPPER, "modifyrepo", *options, "--", alias], check=True)
+        else:
+            console.print(Text(f"Repository {alias} is already correct."))
+            continue
+
+        if desired.get("enabled", repo is None or repo.get("enabled") == "1"):
+            refresh.append(alias)
+
+    if refresh:
+        console.print(Text(f"Refreshing changed repositories: {', '.join(refresh)}."))
+        subprocess.run([ZYPPER, "refresh", "--", *refresh], check=True)
 
 
 def main():
@@ -65,14 +172,23 @@ def main():
 
     try:
         path = args.config.resolve()
-        script_directory = load_config(path)
+        script_directory, repositories = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
         Console(stderr=True).print(Text(f"Could not load configuration {args.config}: {error}", style="red"))
         return 2
 
     console.print(Text(f"Configuration loaded: {path}"))
     console.print(Text(f"Script directory: {script_directory}"))
-    console.print("System preparation complete. Configuration was validated but not applied.")
+    try:
+        reconcile_repositories(repositories, console)
+    except subprocess.CalledProcessError as error:
+        Console(stderr=True).print(Text(f"Repository management stopped: Zypper exited with status {error.returncode}. Review the repository status and Zypper output.", style="red"))
+        return 1
+    except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
+        Console(stderr=True).print(Text(f"Repository management stopped: {error}", style="red"))
+        return 1
+
+    console.print("System preparation and repository reconciliation complete.")
     return 0
 
 

@@ -1,7 +1,7 @@
 # nlzOS V2
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
-Iteration 2 prepares the system and validates its configuration. Version 1
+Iteration 3 prepares the system and reconciles configured repositories. Version 1
 remains on `main` for reference.
 
 ## Run and validate
@@ -38,9 +38,36 @@ sudo ./install/install.sh --config /path/to/config.toml
    nlzOS reports the error and exits nonzero.
 
 The bootstrap uses the machine's enabled repositories and existing signature
-settings. It does not import arbitrary keys automatically, force conflict
-resolution, or reconcile repository settings. For missing `python313-base` and
+settings. It does not import arbitrary keys automatically or force conflict
+resolution. For missing `python313-base` and
 `python313-rich`, it uses only enabled, GPG-checked repositories at the standard
 Tumbleweed OSS and Update URLs on `download.opensuse.org`. Custom repository
-URLs are not recognized for runtime installation. Configuration is validated
-after system preparation and is not applied in this iteration.
+URLs are not recognized for runtime installation.
+
+## Additional repositories
+
+The bundled configuration adds no repositories. In a copy of `config.toml`,
+remove `repositories = []` and append an entry like this, replacing the example
+URL with a signed repository you trust:
+
+```toml
+[[repositories]]
+alias = "example"
+url = "https://example.org/tumbleweed/"
+name = "Example repository"
+enabled = true
+autorefresh = true
+priority = 120
+```
+
+Only `alias` and `url` are required. Omitted properties are left alone on
+existing repositories and use Zypper defaults on new ones. nlzOS will not change
+the URL of an existing alias, disable GPG checks, or remove unlisted repositories.
+After reconciliation it refreshes only enabled repositories that changed.
+
+On a disposable VM, run with `--config` and verify the repository is added and
+refreshed. Rerun to confirm no repository changes, then change `priority` and
+verify a single update. Change the configured URL for the same alias and verify
+nlzOS reports a conflict without changing the source. Remember that previously
+enabled repositories can participate in the initial `zypper dup` on later runs.
+Profile packages, hardware detection, and scripts are not applied yet.
