@@ -1,0 +1,6 @@
+script_directory = "scripts"
+repositories = []
+default_profiles = ["base"]
+
+[profiles.base]
+packages = []

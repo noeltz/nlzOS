@@ -2,12 +2,18 @@
 set -u
 export LC_ALL=C
 
+status() {
+    printf '\033[35mnlzOS:\033[0m %s\n' "$1"
+}
+
 fail() {
     printf 'nlzOS: Error: %s\n' "$2" >&2
     exit "$1"
 }
 
-[[ $# -eq 0 ]] || fail 2 "Usage: sudo $0"
+if [[ $# -ne 0 && ( $# -ne 2 || ${1:-} != --config || -z ${2:-} ) ]]; then
+    fail 2 "Usage: sudo $0 [--config PATH]"
+fi
 [[ $EUID -eq 0 ]] || fail 1 "Root privileges are required. Run: sudo $0"
 
 os_release=/etc/os-release
@@ -19,29 +25,72 @@ fi
 
 [[ -t 0 && -t 1 ]] || fail 1 'Run from an interactive terminal to review Zypper prompts.'
 
+installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
+    fail 1 'Could not locate the installer directory.'
+[[ -r $installer_dir/main.py ]] ||
+    fail 1 'The Python entry point is missing. Use the archive one-liner in the V2 README or run from a checkout.'
+
 zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 
-printf 'nlzOS: Refreshing enabled repositories.\n'
+status 'Refreshing enabled repositories.'
 "$zypper" refresh ||
     fail "$?" 'Repository refresh failed. Review the Zypper output above; the upgrade was not started.'
 
-printf '\nnlzOS: Starting the distribution upgrade. Review the proposed changes before confirming.\n'
+status 'Starting the distribution upgrade. Review the proposed changes before confirming.'
+upgrade_status=0
+"$zypper" --no-refresh dup --no-force-resolution || upgrade_status=$?
+case $upgrade_status in
+    0|102) ;;
+    *) fail "$upgrade_status" 'Distribution upgrade did not complete successfully. Review the Zypper output above.' ;;
+esac
+
+runtime_status=0
+missing=()
+for package in python313-base python313-rich; do
+    /usr/bin/rpm -q --quiet "$package" || missing+=("$package")
+done
+
+if (( ${#missing[@]} )); then
+    repository_table=$("$zypper" --terse --no-refresh repos --uri) ||
+        fail "$?" 'Could not list repositories for runtime installation.'
+    # Use Zypper's repository numbers; aliases vary across installations.
+    official_repos=$(awk -F ' *\\| *' '
+        NF == 7 && $1 ~ /^ *[0-9]+$/ && $4 == "Yes" && $5 ~ /Yes$/ &&
+        $7 ~ /^https?:\/\/download\.opensuse\.org\/(tumbleweed\/repo\/oss|update\/tumbleweed)\/?$/ {
+            print $1 + 0
+        }
+    ' <<< "$repository_table") || fail "$?" 'Could not identify official runtime repositories.'
+    [[ -n $official_repos ]] ||
+        fail 1 'Enable an official Tumbleweed OSS or Update repository with GPG checking and rerun nlzOS.'
+    repo_args=()
+    while IFS= read -r number; do
+        repo_args+=(--repo "$number")
+    done <<< "$official_repos"
+
+    status "Installing missing runtime packages: ${missing[*]}"
+    "$zypper" --no-refresh install "${repo_args[@]}" --name --no-recommends \
+        --no-force-resolution -- "${missing[@]}" || runtime_status=$?
+    case $runtime_status in
+        0|102) ;;
+        *) fail "$runtime_status" 'Runtime installation failed. Check the official repositories and review the Zypper output above.' ;;
+    esac
+else
+    status 'Runtime packages are already installed.'
+fi
+
+status 'Checking whether a reboot is needed.'
 reboot_status=0
-"$zypper" --no-refresh dup --no-force-resolution || reboot_status=$?
+"$zypper" --quiet needs-rebooting || reboot_status=$?
 case $reboot_status in
-    0)
-        printf '\nnlzOS: Checking whether a reboot is needed.\n'
-        "$zypper" --quiet needs-rebooting || reboot_status=$?
-        ;;
-    102) ;; # Zypper already reported a reboot recommendation.
-    *) fail "$reboot_status" 'Distribution upgrade did not complete successfully. Review the Zypper output above.' ;;
+    0|102) ;;
+    *) fail "$reboot_status" 'Zypper could not check reboot status.' ;;
 esac
+if (( upgrade_status == 102 || runtime_status == 102 || reboot_status == 102 )); then
+    status 'Zypper recommends a reboot. Reboot manually when ready.'
+else
+    status 'Zypper did not flag a reboot.'
+fi
 
-case $reboot_status in
-    0) printf 'nlzOS: Zypper did not flag a reboot.\n' ;;
-    102) printf 'nlzOS: Zypper recommends a reboot. Reboot manually when ready.\n' ;;
-    *) fail "$reboot_status" 'The upgrade succeeded, but Zypper could not check reboot status.' ;;
-esac
-
-printf 'nlzOS: System preparation complete.\n'
+[[ -x /usr/bin/python3.13 ]] || fail 1 'The runtime interpreter is missing at /usr/bin/python3.13.'
+exec /usr/bin/python3.13 -IB "$installer_dir/main.py" "$@"
