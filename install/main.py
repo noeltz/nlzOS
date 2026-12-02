@@ -304,12 +304,25 @@ def run_scripts(directory, active_profiles, console, summary, *, allow_missing=F
         summary["Scripts"] = f"Completed {len(completed)}/{len(scripts)}: {', '.join(completed)}"
 
 
+def apply_user_dotfiles(active_profiles):
+    user = os.environ.get("SUDO_USER")
+    if not user or os.environ.get("SUDO_UID", "0") == "0":
+        return "Skipped: no non-root sudo caller"
+    if not {"cli", "desktop"}.intersection(active_profiles):
+        return "Skipped: neither cli nor desktop selected"
+    with Path(__file__).with_name("dotfiles.sh").open() as script:
+        result = subprocess.run([
+            "/usr/bin/sudo", "-H", "-u", user, "--", "/bin/bash", "-s", "--", *active_profiles,
+        ], stdin=script, check=True, stdout=subprocess.PIPE, text=True)
+    return result.stdout.strip()
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
     console = Console()
-    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts"), "Not reached")
+    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts", "User dotfiles"), "Not reached")
     summary["Reboot"] = os.environ.get("NLZOS_BOOTSTRAP_REBOOT", "Not checked by bootstrap")
 
     def show_summary(title, style):
@@ -381,6 +394,13 @@ def main():
         )
     except (OSError, ValueError) as error:
         return stopped("Script execution", error)
+
+    heading("User dotfiles")
+    try:
+        summary["User dotfiles"] = apply_user_dotfiles(active_profiles)
+    except (OSError, subprocess.CalledProcessError) as error:
+        summary["User dotfiles"] = "Failed"
+        return stopped("User dotfiles", error)
 
     show_summary("Installation complete", "bold magenta")
     return 0

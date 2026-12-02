@@ -47,7 +47,7 @@ esac
 
 runtime_status=0
 missing=()
-for package in python313-base python313-rich; do
+for package in python313-base python313-rich chezmoi git; do
     /usr/bin/rpm -q --quiet "$package" || missing+=("$package")
 done
 

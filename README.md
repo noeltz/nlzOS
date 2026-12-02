@@ -28,6 +28,15 @@ sudo ./install/install.sh --config /path/to/config.toml
 Review Zypper's proposal before confirming: an upgrade can replace or remove
 packages. Verify unfamiliar signing-key fingerprints independently.
 
+After system setup, the installer applies the CLI and/or desktop defaults from
+the latest default branch of `noeltz/dotfiles` as the user who invoked `sudo`.
+It skips this step if that user already has a chezmoi source directory or if
+the installer is run directly as root. Otherwise it overwrites the selected
+files without prompting. The checkout and chezmoi state are temporary; the
+binary stays installed. To connect later and apply your personal profile, run
+`chezmoi init https://github.com/noeltz/dotfiles.git`, review `chezmoi diff`,
+then run `chezmoi apply` as your regular user.
+
 For QEMU/KVM validation, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
 start without a usable output and leave the console black.
@@ -126,15 +135,13 @@ if it finds a conflicting display manager or an unexpected greeter command or
 account. It updates the stock Dux Greeter RPM's Niri command in place without
 changing other greetd settings. If a previous run stopped after installing the
 RPMs, rerun the installer with this version before rebooting.
-The default desktop installs no external dotfiles, user configuration, or gaming
-tools. If you
-already start DMS from your Niri config, remove that autostart to avoid launching
-DMS twice.
+The desktop bootstrap applies Niri and nlzOS environment defaults but installs
+no gaming tools. If your own Niri config already starts DMS, avoid combining
+that autostart with the packaged DMS user service.
 
-Niri's stock **Super+T** binding launches Alacritty. The desktop profile includes
+The bootstrap **Super+T** binding launches Alacritty. The desktop profile includes
 DejaVu fonts so a minimal installation has a system monospace font. nlzOS does
-not write the user session's Niri configuration or uninstall Kitty from an
-existing system. An existing custom Niri binding still takes precedence.
+not uninstall Kitty or overwrite unmanaged Niri `custom/` fragments.
 
 For a base-only run, use a custom config with `default_profiles = ["base"]`
 and remove the `kvm` profile if it would otherwise match. Remove the community
@@ -192,11 +199,9 @@ editor color scheme is separate from its window theme and can be selected in
 KWrite. No theme preferences are changed by the installer.
 
 The default `cli` profile adds Zsh, Sheldon, Starship, Micro and daily CLI
-tools. The installer does not change your login shell or write to your home.
-Try the defaults once with `zsh -f`, then run
-`source /usr/local/share/nlzos/cli/zshrc`. To keep them, add that source line
-to your own `.zshrc`. Sheldon loads a local integration file only; it does
-not fetch plugins. Autosuggestions and syntax highlighting are not bundled.
+tools. The bootstrap applies `.zshrc` and the Zsh, Starship, and Sheldon
+defaults without changing your login shell or fetching plugins. Run `zsh`
+to try the configuration.
 
 ### Opt-in DMS colors for Starship and Micro
 
