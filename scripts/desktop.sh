@@ -127,6 +127,19 @@ except (OSError, ValueError) as error:
 PY
 
 [[ -f $greeter_niri ]] || install -D -m 0644 -- "$source_dir/greeter-niri.kdl" "$greeter_niri"
+session_config=/etc/niri/config.kdl
+if [[ ! -e $session_config && ! -L $session_config ]]; then
+    stock_config=/usr/share/doc/packages/niri/default-config.kdl
+    [[ -r $stock_config ]] || fail "Packaged Niri configuration is missing: $stock_config."
+    binding='Mod+T hotkey-overlay-title="Open a Terminal: alacritty" { spawn "alacritty"; }'
+    grep -Fq -- "$binding" "$stock_config" || fail "Could not find the stock Niri terminal binding in $stock_config."
+    temporary=$(mktemp)
+    trap 'rm -f -- "$temporary"' EXIT
+    sed '/^[[:blank:]]*Mod+T /s/alacritty/kitty/g' "$stock_config" > "$temporary"
+    /usr/bin/niri validate --config "$temporary" || fail 'The Kitty fallback configuration failed Niri validation.'
+    install -D -m 0644 -- "$temporary" "$session_config"
+    printf 'Installed the Niri fallback with Super+T bound to Kitty.\n'
+fi
 if [[ ! -L $dms_link ]]; then
     mkdir -p -- "$(dirname -- "$dms_link")"
     ln -s -- "$dms_unit" "$dms_link"

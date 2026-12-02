@@ -20,7 +20,10 @@ priority = 120
 packages = ["jq", "ripgrep", "rsync"]
 
 [profiles.desktop]
-packages = ["audacious", "dms", "dux-greeter", "greetd", "mpv", "niri"]
+packages = [
+    "audacious", "dms", "dux-greeter", "greetd", "kitty",
+    "libwayland-server0", "mpv", "niri", "quickshell",
+]
 
 [profiles.development]
 packages = ["git", "neovim", "ShellCheck"]
