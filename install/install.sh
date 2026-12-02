@@ -1,20 +1,47 @@
-#!/usr/bin/env bash
-# Run the nlzOS preflight and desktop installation from an interactive terminal.
+#!/bin/bash
 set -u
+export LC_ALL=C
 
-python_bin=$(command -v python3 2>/dev/null) || python_bin=''
-if [[ -z $python_bin || ! -x $python_bin ]] ||
-   ! "$python_bin" -B -c 'import sys; assert sys.version_info >= (3, 11); import tomllib' >/dev/null 2>&1; then
-    printf '%s\n' 'Python 3.11 or newer with tomllib is required. Install it from the official openSUSE Tumbleweed repositories, then repeat this command.' >&2
-    exit 3
+fail() {
+    printf 'nlzOS: Error: %s\n' "$2" >&2
+    exit "$1"
+}
+
+[[ $# -eq 0 ]] || fail 2 "Usage: sudo $0"
+[[ $EUID -eq 0 ]] || fail 1 "Root privileges are required. Run: sudo $0"
+
+os_release=/etc/os-release
+[[ -e $os_release ]] || os_release=/usr/lib/os-release
+# shellcheck source=/dev/null
+if ! (unset ID; source "$os_release" && [[ ${ID:-} == opensuse-tumbleweed ]]); then
+    fail 1 'This installer requires openSUSE Tumbleweed.'
 fi
 
-case ${BASH_SOURCE[0]} in
-    */*) script_dir=${BASH_SOURCE[0]%/*} ;;
-    *) script_dir=. ;;
+[[ -t 0 && -t 1 ]] || fail 1 'Run from an interactive terminal to review Zypper prompts.'
+
+zypper=/usr/bin/zypper
+[[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
+
+printf 'nlzOS: Refreshing enabled repositories.\n'
+"$zypper" refresh ||
+    fail "$?" 'Repository refresh failed. Review the Zypper output above; the upgrade was not started.'
+
+printf '\nnlzOS: Starting the distribution upgrade. Review the proposed changes before confirming.\n'
+reboot_status=0
+"$zypper" --no-refresh dup --no-force-resolution || reboot_status=$?
+case $reboot_status in
+    0)
+        printf '\nnlzOS: Checking whether a reboot is needed.\n'
+        "$zypper" --quiet needs-rebooting || reboot_status=$?
+        ;;
+    102) ;; # Zypper already reported a reboot recommendation.
+    *) fail "$reboot_status" 'Distribution upgrade did not complete successfully. Review the Zypper output above.' ;;
 esac
-script_dir=$(cd -- "$script_dir" && pwd -P) || {
-    printf '%s\n' 'Cannot locate the installer directory.' >&2
-    exit 3
-}
-exec "$python_bin" -B "$script_dir/main.py" "$@"
+
+case $reboot_status in
+    0) printf 'nlzOS: Zypper did not flag a reboot.\n' ;;
+    102) printf 'nlzOS: Zypper recommends a reboot. Reboot manually when ready.\n' ;;
+    *) fail "$reboot_status" 'The upgrade succeeded, but Zypper could not check reboot status.' ;;
+esac
+
+printf 'nlzOS: System preparation complete.\n'
