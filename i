@@ -16,5 +16,5 @@ tar -xzf "$work/archive.tar.gz" -C "$work/source" --strip-components=1 --no-same
 rm -- "$work/archive.tar.gz"
 # Keep the extracted snapshot for local retries.
 trap - EXIT
-printf 'Run again locally: bash %q\n' "$work/source/install/install.sh"
-bash "$work/source/install/install.sh" "$@"
+printf 'Run again locally: sudo bash %q\n' "$work/source/install/install.sh"
+sudo bash "$work/source/install/install.sh" "$@"
