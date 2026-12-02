@@ -89,7 +89,10 @@ The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
 script installs V1's greetd and greeter-specific Niri configuration, including
 its German keyboard layout. It enables greetd for the next graphical boot
 without starting it, and wires DMS to the packaged Niri user session. It stops
-if it finds a conflicting display manager or differing greeter configuration.
+if it finds a conflicting display manager or an unexpected greeter command or
+account. It updates the stock Dux Greeter RPM's Niri command in place without
+changing other greetd settings. If a previous run stopped after installing the
+RPMs, rerun the installer with this version before rebooting.
 No external dotfiles, user configuration, or gaming tools are installed. If you
 already start DMS from your Niri config, remove that autostart to avoid launching
 DMS twice.

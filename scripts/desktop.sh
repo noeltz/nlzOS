@@ -48,14 +48,66 @@ check_config() {
     fi
 }
 
-check_config "$source_dir/greetd.toml" "$greetd_config"
 check_config "$source_dir/greeter-niri.kdl" "$greeter_niri"
 if [[ -e $dms_link || -L $dms_link ]]; then
     [[ -L $dms_link && $(readlink -f -- "$dms_link") == "$dms_unit" ]] ||
         fail "Existing DMS dependency differs at $dms_link. Review it before rerunning."
 fi
 
-[[ -f $greetd_config ]] || install -D -m 0644 -- "$source_dir/greetd.toml" "$greetd_config"
+# The Dux Greeter RPM may have written the default session before this script runs.
+/usr/bin/python3.13 -IB - "$source_dir/greetd.toml" "$greetd_config" <<'PY'
+import os
+import re
+import shutil
+import sys
+import tempfile
+import tomllib
+from pathlib import Path
+template, target = map(Path, sys.argv[1:])
+try:
+    if target.is_symlink() or (target.exists() and not target.is_file()):
+        raise ValueError(f"refusing to replace non-regular file {target}")
+    if not target.exists():
+        target.parent.mkdir(parents=True, exist_ok=True)
+        with target.open("xb") as output:
+            output.write(template.read_bytes())
+        target.chmod(0o644)
+        sys.exit(0)
+
+    original = target.read_bytes()
+    desired = tomllib.loads(template.read_text())["default_session"]
+    data = tomllib.loads(original.decode("utf-8"))
+    session = data.get("default_session")
+    if not isinstance(session, dict) or session.get("user") != desired["user"]:
+        raise ValueError(f"unexpected default session user in {target}; review it before rerunning")
+    if session.get("command") == desired["command"]:
+        sys.exit(0)
+    if session.get("command") != "/usr/bin/dms-greeter --command niri":
+        raise ValueError(f"unexpected default session command in {target}; review it before rerunning")
+
+    old = b'"/usr/bin/dms-greeter --command niri"'
+    pattern = rb'(?m)^([ \t]*command[ \t]*=[ \t]*)' + re.escape(old) + rb'(?=[ \t]*(?:#|\r?$))'
+    updated, count = re.subn(pattern, rb'\g<1>"' + desired["command"].encode() + b'"', original)
+    session["command"] = desired["command"]
+    if count != 1 or tomllib.loads(updated.decode("utf-8")) != data:
+        raise ValueError(f"could not safely update the default session command in {target}")
+
+    metadata = target.stat()
+    with tempfile.NamedTemporaryFile(dir=target.parent, delete=False) as output:
+        temporary = Path(output.name)
+        try:
+            output.write(updated)
+            output.flush()
+            os.fchown(output.fileno(), metadata.st_uid, metadata.st_gid)
+            shutil.copystat(target, temporary)
+            os.replace(temporary, target)
+        finally:
+            temporary.unlink(missing_ok=True)
+    print(f"Updated the RPM-generated greeter command in {target}.")
+except (OSError, ValueError) as error:
+    sys.exit(f"Desktop setup: {error}")
+PY
+
 [[ -f $greeter_niri ]] || install -D -m 0644 -- "$source_dir/greeter-niri.kdl" "$greeter_niri"
 if [[ ! -L $dms_link ]]; then
     mkdir -p -- "$(dirname -- "$dms_link")"
