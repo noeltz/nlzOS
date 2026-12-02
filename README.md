@@ -33,7 +33,7 @@ device (and OpenGL on the display backend if required). Without it, Niri may
 start without a usable output and leave the console black.
 
 On a minimal Tumbleweed VM, run the bundled configuration and look for
-`Installation complete` with `base` and `desktop` active, plus `kvm` on a
+`Installation complete` with `base`, `desktop`, and `cli` active, plus `kvm` on a
 detected KVM guest. Verify the new packages on KVM with
 `rpm -q dolphin qemu-guest-agent`. Reboot manually,
 select **Niri** in Dux Greeter, and run
@@ -108,7 +108,7 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 ## Package profiles
 
-The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
+The default profiles are `base` (`jq`, `ripgrep`, and `rsync`), `cli` (below), and `desktop`
 (`adw-gtk3-theme`, `alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
 `dolphin`, `dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
 `mpv`, `niri`, `power-profiles-daemon`, `qtengine`, `quickshell`, `xdg-desktop-portal`, and
@@ -141,11 +141,11 @@ and remove the `kvm` profile if it would otherwise match. Remove the community
 repository tables if you don't want them added. This does
 not undo previously installed packages, enabled services, or repositories.
 
-The opt-in `development` profile requests `git`, `neovim`, and `ShellCheck`.
+The opt-in `development` profile requests `git` and `ShellCheck`.
 To enable it, copy `config.toml`, add `"development"` to `default_profiles`,
 and run the installer with `--config` pointing to the copy. Create the `scripts`
 directory next to the copied config if it does not exist. Verify the packages
-with `rpm -q git neovim ShellCheck` and rerun to confirm no profile install is
+with `rpm -q git ShellCheck` and rerun to confirm no profile install is
 needed. Docker and Zed are not included.
 
 The opt-in `gaming` profile requests `steam` from the official Tumbleweed
@@ -183,6 +183,41 @@ profile install is needed. Remove `tools` from `default_profiles` and verify
 rejected before repository reconciliation. Create the configured script
 directory first when running with a custom TOML file (`mkdir -p scripts` in
 the directory containing that TOML for the default relative path).
+
+## Desktop apps and CLI
+
+The default desktop also includes Firefox, Ark, Gwenview, KWrite, and Okular.
+Use DMS's application-theme settings for QtEngine, GTK and Alacritty. KWrite's
+editor color scheme is separate from its window theme and can be selected in
+KWrite. No theme preferences are changed by the installer.
+
+The default `cli` profile adds Zsh, Sheldon, Starship, Micro and daily CLI
+tools. The installer does not change your login shell or write to your home.
+Try the defaults once with `zsh -f`, then run
+`source /usr/local/share/nlzos/cli/zshrc`. To keep them, add that source line
+to your own `.zshrc`. Sheldon loads a local integration file only; it does
+not fetch plugins. Autosuggestions and syntax highlighting are not bundled.
+
+To sync Micro and Starship with DMS, add the following entries to your user
+Matugen config (`~/.config/matugen/config.toml` by default). Replace the example
+home directory with your absolute config path. Keep any existing entries;
+add `[config]` if creating the file from scratch.
+
+```toml
+[templates.nlzos_starship]
+input_path = "/usr/local/share/nlzos/cli/starship.toml.template"
+output_path = "/home/username/.config/nlzos/starship.toml"
+
+[templates.nlzos_micro]
+input_path = "/usr/local/share/nlzos/cli/nlzos-dms.micro.template"
+output_path = "/home/username/.config/micro/colorschemes/nlzos-dms.micro"
+```
+
+After DMS generates the theme, reopen Zsh and Micro. The nlzOS shell uses the
+generated prompt only if you haven't set `STARSHIP_CONFIG` or supplied your
+own `starship.toml`. In Micro, use `Ctrl+E`, then `set colorscheme nlzos-dms`.
+Before theme generation the shell uses a static prompt and Micro keeps its
+existing scheme. No DMS process is needed for either fallback.
 
 ## Automatic profiles
 

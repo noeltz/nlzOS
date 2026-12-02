@@ -1,5 +1,5 @@
 script_directory = "scripts"
-default_profiles = ["base", "desktop"]
+default_profiles = ["base", "desktop", "cli"]
 fingerprint_usb_ids = []
 
 [[repositories]]
@@ -32,10 +32,18 @@ packages = [
     "dolphin", "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
     "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
+    "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
+]
+
+[profiles.cli]
+packages = [
+    "bat", "btop", "curl", "dust", "eza", "fd", "fzf", "git", "less",
+    "micro-editor", "openssh-clients", "sheldon", "starship", "tealdeer",
+    "unzip", "zoxide", "zsh",
 ]
 
 [profiles.development]
-packages = ["git", "neovim", "ShellCheck"]
+packages = ["git", "ShellCheck"]
 
 [profiles.gaming]
 packages = ["steam"]
