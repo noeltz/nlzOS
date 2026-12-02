@@ -5,8 +5,17 @@ Iteration 1 only prepares the system. Version 1 remains on `main` for reference.
 
 ## Run and validate
 
-From an interactive terminal in the `v2` checkout on a separate Tumbleweed
-machine or VM:
+From an interactive terminal on a separate Tumbleweed machine or VM, download
+the bootstrap from `v2` and run it without cloning the repository:
+
+```bash
+installer=$(mktemp) && curl -fsSL https://raw.githubusercontent.com/noeltz/nlzOS/v2/install/install.sh -o "$installer" && sudo bash "$installer"
+```
+
+This performs a real system upgrade. To inspect the script first, omit the
+final `&& sudo bash "$installer"` and open the downloaded file at `$installer`.
+
+If you already have the `v2` branch checked out:
 
 ```bash
 ./install/install.sh       # As a regular user: expect an error before Zypper runs.
