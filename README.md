@@ -29,8 +29,10 @@ Review Zypper's proposal before confirming: an upgrade can replace or remove
 packages. Verify unfamiliar signing-key fingerprints independently.
 
 For a VM smoke check, run the bundled configuration and look for `Installation
-complete`, no configured repositories, no requested profile packages, and no
-scripts. For a failure check, use a custom config with a script that exits
+complete`, the active `base` profile, no configured repositories, and no
+scripts. Verify the base packages with `rpm -q jq ripgrep rsync`. Run again to
+confirm refresh and upgrade still run, but no profile package install is needed.
+For a failure check, use a custom config with a script that exits
 nonzero, followed by one that prints a message. Expect `Run stopped: Script
 execution`, no output from the later script, and a nonzero installer exit.
 The summary reports confirmed work only; bootstrap failures are reported by
@@ -73,8 +75,10 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 ## Package profiles
 
-The bundled `base` profile requests no packages. To validate package selection
-on a VM, edit a copy of `config.toml`: replace `default_profiles` and the profile
+The bundled `base` profile installs three command-line tools from V1: `jq`,
+`ripgrep`, and `rsync`. Desktop setup, third-party repositories, dotfiles, and
+gaming tools are not migrated. To validate profile selection on a VM, edit a
+copy of `config.toml`: replace `default_profiles` and the profile
 tables with the following, keeping the other top-level settings above the tables.
 
 ```toml

@@ -4,4 +4,4 @@ default_profiles = ["base"]
 fingerprint_usb_ids = []
 
 [profiles.base]
-packages = []
+packages = ["jq", "ripgrep", "rsync"]
