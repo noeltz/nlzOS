@@ -1,6 +1,7 @@
 script_directory = "scripts"
 repositories = []
 default_profiles = ["base"]
+fingerprint_usb_ids = []
 
 [profiles.base]
 packages = []

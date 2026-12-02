@@ -1,8 +1,9 @@
 # nlzOS V2
 
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
-Iteration 4 prepares the system, reconciles repositories, and installs missing
-packages from selected profiles. Version 1 remains on `main` for reference.
+Iteration 5 prepares the system, reconciles repositories, and installs missing
+packages from configured and hardware-selected profiles. Version 1 remains on
+`main` for reference.
 
 ## Run and validate
 
@@ -95,5 +96,24 @@ packages among `tree` and `jq` to be requested, each once. Review Zypper's
 proposal, including dependencies, before confirming. Rerun and confirm that no
 profile install is needed. Remove `tools` from `default_profiles` and verify
 `jq` remains installed. An unknown profile name or a package URL should be
-rejected before repository reconciliation. Hardware detection and script
-execution are not active yet.
+rejected before repository reconciliation. Script execution is not active yet.
+
+## Automatic profiles
+
+Add `detection` to any profile to activate it when the hardware matches. The
+supported identifiers are `virtualbox`, `vmware`, `kvm`, `hyperv`, `laptop`, and
+`fingerprint`. Matches are combined with `default_profiles`.
+
+```toml
+[profiles.virtual-machine]
+detection = "kvm"
+packages = []
+```
+
+Use empty package lists to check profile selection without installing profile
+packages. Plain QEMU is not treated as KVM. Laptop detection uses SMBIOS chassis
+type. Fingerprint detection is independent: set the top-level
+`fingerprint_usb_ids` list to known USB IDs in `vendor:product` hexadecimal
+format. A match indicates presence, not driver support. Unlisted and non-USB
+readers do not activate the profile. The bundled config opts into neither
+automatic profiles nor fingerprint IDs.

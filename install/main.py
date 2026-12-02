@@ -17,6 +17,9 @@ except ImportError as error:
 
 
 ZYPPER = "/usr/bin/zypper"
+VM_DETECTIONS = {"oracle": "virtualbox", "vmware": "vmware", "kvm": "kvm", "microsoft": "hyperv"}
+DETECTIONS = {"laptop", "fingerprint", *VM_DETECTIONS.values()}
+PORTABLE_CHASSIS = {8, 9, 10, 14, 30, 31, 32}
 REPOSITORY_FLAGS = {
     "name": "--name",
     "enabled": ("--disable", "--enable"),
@@ -86,8 +89,10 @@ def load_config(path):
         for package in profile["packages"]:
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", package) or package.lower().endswith(".rpm"):
                 raise ValueError(f"profile {name!r} requires a plain RPM package name, not {package!r}")
-        if "detection" in profile and not string_list([profile["detection"]]):
-            raise ValueError(f"profile {name!r} detection must be a non-empty string")
+        if "detection" in profile:
+            detection = profile["detection"]
+            if not isinstance(detection, str) or detection not in DETECTIONS:
+                raise ValueError(f"profile {name!r} has unsupported detection {detection!r}")
 
     defaults = config.get("default_profiles")
     if not string_list(defaults):
@@ -96,7 +101,61 @@ def load_config(path):
         if name not in profiles:
             raise ValueError(f"default_profiles references unknown profile {name!r}")
 
-    return (path.parent / directory).resolve(), repositories, profiles, list(dict.fromkeys(defaults))
+    usb_ids = config.get("fingerprint_usb_ids", [])
+    if not string_list(usb_ids) or any(not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", item) for item in usb_ids):
+        raise ValueError("fingerprint_usb_ids must be a list of USB IDs in vendor:product hexadecimal format")
+
+    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}
+
+
+def detect_hardware(usb_ids, console):
+    matches = set()
+    virtualization = "unavailable"
+    try:
+        result = subprocess.run(["/usr/bin/systemd-detect-virt", "--vm"], capture_output=True, text=True)
+        value = result.stdout.strip()
+        if result.returncode == 0 and value:
+            virtualization = value
+            if value in VM_DETECTIONS:
+                matches.add(VM_DETECTIONS[value])
+        elif result.returncode == 1 and value == "none":
+            virtualization = "none"
+    except OSError:
+        pass
+
+    laptop = "unavailable"
+    try:
+        chassis = int(Path("/sys/class/dmi/id/chassis_type").read_text().strip())
+        if chassis in PORTABLE_CHASSIS:
+            matches.add("laptop")
+            laptop = f"detected (chassis type {chassis})"
+        else:
+            laptop = f"not matched (chassis type {chassis})"
+    except (OSError, ValueError):
+        pass
+
+    fingerprint = "no USB IDs configured"
+    if usb_ids:
+        found = set()
+        try:
+            for device in Path("/sys/bus/usb/devices").iterdir():
+                try:
+                    vendor = (device / "idVendor").read_text().strip().lower()
+                    product = (device / "idProduct").read_text().strip().lower()
+                except (OSError, ValueError):
+                    continue
+                usb_id = f"{vendor}:{product}"
+                if usb_id in usb_ids:
+                    found.add(usb_id)
+            fingerprint = "no configured USB ID matched"
+        except OSError:
+            fingerprint = "USB device information unavailable"
+        if found:
+            matches.add("fingerprint")
+            fingerprint = f"matched USB IDs: {', '.join(sorted(found))}"
+
+    console.print(Text(f"Virtualization: {virtualization}\nLaptop: {laptop}\nFingerprint: {fingerprint}"))
+    return matches
 
 
 def reconcile_repositories(repositories, console):
@@ -215,7 +274,7 @@ def main():
 
     try:
         path = args.config.resolve()
-        script_directory, repositories, profiles, active_profiles = load_config(path)
+        script_directory, repositories, profiles, defaults, usb_ids = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
         Console(stderr=True).print(Text(f"Could not load configuration {args.config}: {error}", style="red"))
         return 2
@@ -231,6 +290,9 @@ def main():
         Console(stderr=True).print(Text(f"Repository management stopped: {error}", style="red"))
         return 1
 
+    hardware = detect_hardware(usb_ids, console)
+    automatic = [name for name, profile in profiles.items() if profile.get("detection") in hardware]
+    active_profiles = list(dict.fromkeys([*defaults, *automatic]))
     try:
         install_profiles(profiles, active_profiles, console)
     except subprocess.CalledProcessError as error:
