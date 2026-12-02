@@ -28,10 +28,14 @@ sudo ./install/install.sh --config /path/to/config.toml
 Review Zypper's proposal before confirming: an upgrade can replace or remove
 packages. Verify unfamiliar signing-key fingerprints independently.
 
-For a VM smoke check, run the bundled configuration and look for `Installation
-complete`, the active `base` profile, no configured repositories, and no
-scripts. Verify the base packages with `rpm -q jq ripgrep rsync`. Run again to
-confirm refresh and upgrade still run, but no profile package install is needed.
+On a minimal Tumbleweed VM, run the bundled configuration and look for
+`Installation complete` with `base` and `desktop` active. Verify the desktop
+packages with `rpm -q audacious dms dux-greeter greetd mpv niri`. Reboot manually,
+select **Niri** in Dux Greeter, and run
+`systemctl --user is-active niri.service dms.service` in the session. Both should
+report `active`. Run the installer again to confirm refresh and upgrade still
+run, but no profile package installation or desktop configuration changes are
+needed.
 For a failure check, use a custom config with a script that exits
 nonzero, followed by one that prints a message. Expect `Run stopped: Script
 execution`, no output from the later script, and a nonzero installer exit.
@@ -48,9 +52,14 @@ URLs are not recognized for runtime installation.
 
 ## Additional repositories
 
-The bundled configuration adds no repositories. In a copy of `config.toml`,
-remove `repositories = []` and append an entry like this, replacing the example
-URL with a signed repository you trust:
+The bundled configuration adds the stable `dux-dms` and `dux-repo` community
+OBS repositories for DMS and Dux Greeter. Official repositories have preference
+at the standard Zypper priority of 99; the two Dux sources use 120. Review
+signing-key prompts before trusting a key. Legacy AvengeMedia repositories are
+not migrated automatically.
+
+To configure another signed source, add a table like this to a copy of
+`config.toml`, replacing the example URL:
 
 ```toml
 [[repositories]]
@@ -75,12 +84,22 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 ## Package profiles
 
-The bundled `base` profile installs three command-line tools from V1: `jq`,
-`ripgrep`, and `rsync`. Desktop setup, third-party repositories, dotfiles, and
-gaming tools are not migrated.
+The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
+(`audacious`, `dms`, `dux-greeter`, `greetd`, `mpv`, and `niri`). The desktop
+script installs V1's greetd and greeter-specific Niri configuration, including
+its German keyboard layout. It enables greetd for the next graphical boot
+without starting it, and wires DMS to the packaged Niri user session. It stops
+if it finds a conflicting display manager or differing greeter configuration.
+No external dotfiles, user configuration, or gaming tools are installed. If you
+already start DMS from your Niri config, remove that autostart to avoid launching
+DMS twice.
+
+For a base-only run, use a custom config with `default_profiles = ["base"]`
+and remove both Dux repository tables if you don't want them added. This does
+not undo previously installed packages, enabled services, or repositories.
 
 The opt-in `development` profile requests `git`, `neovim`, and `ShellCheck`.
-To enable it, copy `config.toml`, set `default_profiles = ["base", "development"]`,
+To enable it, copy `config.toml`, add `"development"` to `default_profiles`,
 and run the installer with `--config` pointing to the copy. Create the `scripts`
 directory next to the copied config if it does not exist. Verify the packages
 with `rpm -q git neovim ShellCheck` and rerun to confirm no profile install is

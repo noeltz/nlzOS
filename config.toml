@@ -1,10 +1,26 @@
 script_directory = "scripts"
-repositories = []
-default_profiles = ["base"]
+default_profiles = ["base", "desktop"]
 fingerprint_usb_ids = []
+
+[[repositories]]
+alias = "dux-dms"
+url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dms/openSUSE_Tumbleweed"
+enabled = true
+autorefresh = true
+priority = 120
+
+[[repositories]]
+alias = "dux-repo"
+url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dux-repo/openSUSE_Tumbleweed"
+enabled = true
+autorefresh = true
+priority = 120
 
 [profiles.base]
 packages = ["jq", "ripgrep", "rsync"]
+
+[profiles.desktop]
+packages = ["audacious", "dms", "dux-greeter", "greetd", "mpv", "niri"]
 
 [profiles.development]
 packages = ["git", "neovim", "ShellCheck"]
