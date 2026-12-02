@@ -23,6 +23,7 @@ packages = ["jq", "ripgrep", "rsync"]
 packages = [
     "alacritty", "audacious", "dejavu-fonts", "dms", "dux-greeter", "greetd",
     "libwayland-server0", "mpv", "niri", "quickshell",
+    "xdg-desktop-portal", "xdg-desktop-portal-gtk",
 ]
 
 [profiles.development]

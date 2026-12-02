@@ -41,6 +41,19 @@ report `active`. In a stock Niri session, press **Super+T** to verify Alacritty
 opens. Run the installer again to confirm refresh and upgrade still
 run, but no profile package installation or desktop configuration changes are
 needed.
+
+From Alacritty in the Niri session, verify that the Settings portal responds:
+
+```bash
+busctl --user --timeout=10s call \
+  org.freedesktop.portal.Desktop /org/freedesktop/portal/desktop \
+  org.freedesktop.portal.Settings ReadOne ss \
+  org.freedesktop.appearance color-scheme
+```
+
+A reply such as `v u 0` confirms the portal is reachable; `0` means no color
+preference is set.
+
 For a failure check, use a custom config with a script that exits
 nonzero, followed by one that prints a message. Expect `Run stopped: Script
 execution`, no output from the later script, and a nonzero installer exit.
@@ -91,7 +104,8 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
 (`alacritty`, `audacious`, `dejavu-fonts`, `dms`, `dux-greeter`, `greetd`, `libwayland-server0`,
-`mpv`, `niri`, and `quickshell`). The explicit `quickshell` request selects the
+`mpv`, `niri`, `quickshell`, `xdg-desktop-portal`, and `xdg-desktop-portal-gtk`).
+The explicit `quickshell` request selects the
 stable package available from `dux-repo`, rather than leaving the runtime
 provider choice to DMS dependencies. Review any conflicts in Zypper; the
 installer does not force replacements. The desktop
