@@ -22,10 +22,20 @@ packages = ["jq", "ripgrep", "rsync"]
 [profiles.desktop]
 packages = [
     "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
-    "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
+    "dolphin", "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
     "matugen", "mpv", "niri", "power-profiles-daemon", "quickshell",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
 ]
 
 [profiles.development]
 packages = ["git", "neovim", "ShellCheck"]
+
+[profiles.gaming]
+packages = ["steam"]
+
+[profiles.virtualization]
+packages = ["libvirt", "libvirt-daemon-driver-qemu", "virt-manager"]
+
+[profiles.kvm]
+detection = "kvm"
+packages = ["qemu-guest-agent"]

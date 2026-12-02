@@ -33,14 +33,13 @@ device (and OpenGL on the display backend if required). Without it, Niri may
 start without a usable output and leave the console black.
 
 On a minimal Tumbleweed VM, run the bundled configuration and look for
-`Installation complete` with `base` and `desktop` active. Verify the desktop
-packages with `rpm -q audacious dms dux-greeter greetd mpv niri`. Reboot manually,
+`Installation complete` with `base` and `desktop` active, plus `kvm` on a
+detected KVM guest. Verify the new packages on KVM with
+`rpm -q dolphin qemu-guest-agent`. Reboot manually,
 select **Niri** in Dux Greeter, and run
 `systemctl --user is-active niri.service dms.service` in the session. Both should
 report `active`. In a stock Niri session, press **Super+T** to verify Alacritty
-opens. Run the installer again to confirm refresh and upgrade still
-run, but no profile package installation or desktop configuration changes are
-needed.
+opens. From Alacritty, run `dolphin "$HOME"` and confirm your home folder opens.
 
 From Alacritty in the Niri session, verify that the Settings portal responds:
 
@@ -110,7 +109,7 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
 (`alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
-`dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
+`dolphin`, `dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
 `mpv`, `niri`, `power-profiles-daemon`, `quickshell`, `xdg-desktop-portal`, and
 `xdg-desktop-portal-gtk`). Matugen comes from the existing `dux-repo` source.
 The explicit `quickshell` request selects the
@@ -124,7 +123,8 @@ if it finds a conflicting display manager or an unexpected greeter command or
 account. It updates the stock Dux Greeter RPM's Niri command in place without
 changing other greetd settings. If a previous run stopped after installing the
 RPMs, rerun the installer with this version before rebooting.
-No external dotfiles, user configuration, or gaming tools are installed. If you
+The default desktop installs no external dotfiles, user configuration, or gaming
+tools. If you
 already start DMS from your Niri config, remove that autostart to avoid launching
 DMS twice.
 
@@ -134,7 +134,8 @@ not write the user session's Niri configuration or uninstall Kitty from an
 existing system. An existing custom Niri binding still takes precedence.
 
 For a base-only run, use a custom config with `default_profiles = ["base"]`
-and remove both Dux repository tables if you don't want them added. This does
+and remove the `kvm` profile if it would otherwise match. Remove both Dux
+repository tables if you don't want them added. This does
 not undo previously installed packages, enabled services, or repositories.
 
 The opt-in `development` profile requests `git`, `neovim`, and `ShellCheck`.
@@ -143,6 +144,16 @@ and run the installer with `--config` pointing to the copy. Create the `scripts`
 directory next to the copied config if it does not exist. Verify the packages
 with `rpm -q git neovim ShellCheck` and rerun to confirm no profile install is
 needed. Docker and Zed are not included.
+
+The opt-in `gaming` profile requests `steam` from the official Tumbleweed
+Non-OSS repository. It must already be enabled; nlzOS does not add it or
+install Proton tools separately. The opt-in `virtualization` profile is for
+the **host**: it requests libvirt, its QEMU driver, and virt-manager without
+installer-managed service, network, or group changes. Add the desired profile
+name to `default_profiles` in a custom config to activate it.
+
+Dux Search and additional PolicyKit agents are deferred: this release does
+not migrate the V1 search configuration or assume another agent is needed.
 
 To validate package deduplication on a VM, edit a copy of `config.toml`:
 replace `default_profiles` and the profile
@@ -187,8 +198,9 @@ packages. Plain QEMU is not treated as KVM. Laptop detection uses SMBIOS chassis
 type. Fingerprint detection is independent: set the top-level
 `fingerprint_usb_ids` list to known USB IDs in `vendor:product` hexadecimal
 format. A match indicates presence, not driver support. Unlisted and non-USB
-readers do not activate the profile. The bundled config opts into neither
-automatic profiles nor fingerprint IDs.
+readers do not activate the profile. The bundled `kvm` profile installs
+`qemu-guest-agent` in KVM guests; the host must expose the guest-agent channel
+for it to be useful. No laptop or fingerprint packages are selected by default.
 
 ## Shell scripts
 
