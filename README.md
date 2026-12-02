@@ -198,10 +198,20 @@ Try the defaults once with `zsh -f`, then run
 to your own `.zshrc`. Sheldon loads a local integration file only; it does
 not fetch plugins. Autosuggestions and syntax highlighting are not bundled.
 
-To sync Micro and Starship with DMS, add the following entries to your user
-Matugen config (`~/.config/matugen/config.toml` by default). Replace the example
-home directory with your absolute config path. Keep any existing entries;
-add `[config]` if creating the file from scratch.
+### Opt-in DMS colors for Starship and Micro
+
+Do this as your regular user in the Niri session, without `sudo`. No installer
+rerun or reboot is needed. First check that the static prompt works by opening
+`zsh -f` and sourcing `/usr/local/share/nlzos/cli/zshrc`.
+
+1. In DMS Settings, open **Wallpaper & colors → App theming** and make sure
+   Matugen theme generation is enabled. If your DMS session was started with
+   `DMS_DISABLE_MATUGEN`, leave the setup disabled until you intentionally
+   remove that override. Applying GTK or Qt colors is not required for this check.
+2. Add the entries below to your Matugen config (`~/.config/matugen/config.toml`
+   by default). Replace `/home/username/.config` with your absolute config
+   directory. Keep existing entries and add `[config]` only for a new file.
+   If either template name already exists, review it rather than duplicating it.
 
 ```toml
 [templates.nlzos_starship]
@@ -213,11 +223,17 @@ input_path = "/usr/local/share/nlzos/cli/nlzos-dms.micro.template"
 output_path = "/home/username/.config/micro/colorschemes/nlzos-dms.micro"
 ```
 
-After DMS generates the theme, reopen Zsh and Micro. The nlzOS shell uses the
-generated prompt only if you haven't set `STARSHIP_CONFIG` or supplied your
-own `starship.toml`. In Micro, use `Ctrl+E`, then `set colorscheme nlzos-dms`.
-Before theme generation the shell uses a static prompt and Micro keeps its
-existing scheme. No DMS process is needed for either fallback.
+3. Switch DMS between dark and light mode to regenerate the files. Reopen Zsh
+   with the nlzOS configuration loaded and reopen Micro. In Micro, press
+   `Ctrl+E` and enter `set colorscheme nlzos-dms` to select the generated scheme.
+   The Starship layout should stay the same while its colors change. If the
+   generated files do not appear, check that Matugen is enabled and that both
+   template paths are absolute and readable.
+
+The generated Starship prompt is used only when you haven't set
+`STARSHIP_CONFIG` or supplied your own `starship.toml`. Without generated
+colors, the static prompt and Micro's existing scheme work without DMS.
+Greeter theme synchronization is separate and is not needed for this setup.
 
 ## Automatic profiles
 
