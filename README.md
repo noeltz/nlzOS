@@ -76,8 +76,9 @@ URLs are not recognized for runtime installation.
 ## Additional repositories
 
 The bundled configuration adds the stable `dux-dms` and `dux-repo` community
-OBS repositories for DMS and Dux Greeter. Official repositories have preference
-at the standard Zypper priority of 99; the two Dux sources use 120. Review
+OBS repositories for DMS and Dux Greeter, and `nlzOS-packages` for
+`adw-gtk3-theme` and `qtengine`. Official repositories have preference at the
+standard Zypper priority of 99; the three community sources use 120. Review
 signing-key prompts before trusting a key. Legacy AvengeMedia repositories are
 not migrated automatically.
 
@@ -108,10 +109,12 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 ## Package profiles
 
 The default profiles are `base` (`jq`, `ripgrep`, and `rsync`) and `desktop`
-(`alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
+(`adw-gtk3-theme`, `alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
 `dolphin`, `dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
-`mpv`, `niri`, `power-profiles-daemon`, `quickshell`, `xdg-desktop-portal`, and
+`mpv`, `niri`, `power-profiles-daemon`, `qtengine`, `quickshell`, `xdg-desktop-portal`, and
 `xdg-desktop-portal-gtk`). Matugen comes from the existing `dux-repo` source.
+The nlzOS theme packages are installed without applying a theme or changing
+Qt environment variables. Verify them with `rpm -q adw-gtk3-theme qtengine`.
 The explicit `quickshell` request selects the
 stable package available from `dux-repo`, rather than leaving the runtime
 provider choice to DMS dependencies. Review any conflicts in Zypper; the
@@ -134,7 +137,7 @@ not write the user session's Niri configuration or uninstall Kitty from an
 existing system. An existing custom Niri binding still takes precedence.
 
 For a base-only run, use a custom config with `default_profiles = ["base"]`
-and remove the `kvm` profile if it would otherwise match. Remove both Dux
+and remove the `kvm` profile if it would otherwise match. Remove the community
 repository tables if you don't want them added. This does
 not undo previously installed packages, enabled services, or repositories.
 

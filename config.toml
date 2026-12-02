@@ -16,14 +16,21 @@ enabled = true
 autorefresh = true
 priority = 120
 
+[[repositories]]
+alias = "nlzOS-packages"
+url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/openSUSE_Tumbleweed"
+enabled = true
+autorefresh = true
+priority = 120
+
 [profiles.base]
 packages = ["jq", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
-    "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
+    "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
     "dolphin", "dux-greeter", "greetd", "kf6-kimageformats", "libwayland-server0",
-    "matugen", "mpv", "niri", "power-profiles-daemon", "quickshell",
+    "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
 ]
 
