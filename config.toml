@@ -25,7 +25,7 @@ autorefresh = true
 priority = 120
 
 [profiles.base]
-packages = ["jq", "ripgrep", "rsync"]
+packages = ["jq", "micro-editor", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
@@ -40,7 +40,7 @@ packages = [
 [profiles.cli]
 packages = [
     "bat", "btop", "curl", "dust", "eza", "fastfetch", "fd", "fzf", "git", "less",
-    "micro-editor", "openssh-clients", "sheldon", "starship", "tealdeer",
+    "openssh-clients", "sheldon", "starship", "tealdeer",
     "unzip", "zoxide", "zsh",
 ]
 

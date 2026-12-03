@@ -31,7 +31,7 @@ packages. Verify unfamiliar signing-key fingerprints independently.
 ### System tuning
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`02_cli.sh`, `03_desktop.sh`, and `04_xdg_user_dirs.sh`. The last module
+`03_desktop.sh`, and `04_xdg_user_dirs.sh`. The last module
 initializes standard user folders for the non-root sudo caller before chezmoi,
 even if chezmoi is already connected. It leaves existing mappings alone.
 For a custom config directory, pass it explicitly as
@@ -249,47 +249,19 @@ Use DMS's application-theme settings for QtEngine, GTK and Alacritty. KWrite's
 editor color scheme is separate from its window theme and can be selected in
 KWrite. No theme preferences are changed by the installer.
 
-The default `cli` profile adds Zsh, Sheldon, Starship, Micro and daily CLI
-tools. The bootstrap applies `.zshrc` and the Zsh, Starship, and Sheldon
-defaults without changing your login shell or fetching plugins. Run `zsh`
-to try the configuration.
+The `base` profile installs Micro. The `cli` profile installs Zsh, Sheldon,
+Starship, and daily CLI tools. Chezmoi supplies all user CLI defaults, sets
+Micro as `EDITOR` if unset, and does not change the account login shell.
+Run `nlzos-zsh-setup` to build the optional Sheldon bundle.
 
-### Opt-in DMS colors for Starship and Micro
+Desktop bootstrap registers Starship and Micro templates for DMS to generate
+through Matugen. Enable user templates in DMS app theming and change the theme
+or wallpaper to generate colors. Open a new Zsh session afterward. Without
+generated themes, Starship and Micro still work with their existing defaults.
 
-Do this as your regular user in the Niri session, without `sudo`. No installer
-rerun or reboot is needed. First check that the static prompt works by opening
-`zsh -f` and sourcing `/usr/local/share/nlzos/cli/zshrc`.
-
-1. In DMS Settings, open **Wallpaper & colors → App theming** and make sure
-   Matugen theme generation is enabled. If your DMS session was started with
-   `DMS_DISABLE_MATUGEN`, leave the setup disabled until you intentionally
-   remove that override. Applying GTK or Qt colors is not required for this check.
-2. Add the entries below to your Matugen config (`~/.config/matugen/config.toml`
-   by default). Replace `/home/username/.config` with your absolute config
-   directory. Keep existing entries and add `[config]` only for a new file.
-   If either template name already exists, review it rather than duplicating it.
-
-```toml
-[templates.nlzos_starship]
-input_path = "/usr/local/share/nlzos/cli/starship.toml.template"
-output_path = "/home/username/.config/nlzos/starship.toml"
-
-[templates.nlzos_micro]
-input_path = "/usr/local/share/nlzos/cli/nlzos-dms.micro.template"
-output_path = "/home/username/.config/micro/colorschemes/nlzos-dms.micro"
-```
-
-3. Switch DMS between dark and light mode to regenerate the files. Reopen Zsh
-   with the nlzOS configuration loaded and reopen Micro. In Micro, press
-   `Ctrl+E` and enter `set colorscheme nlzos-dms` to select the generated scheme.
-   The Starship layout should stay the same while its colors change. If the
-   generated files do not appear, check that Matugen is enabled and that both
-   template paths are absolute and readable.
-
-The generated Starship prompt is used only when you haven't set
-`STARSHIP_CONFIG` or supplied your own `starship.toml`. Without generated
-colors, the static prompt and Micro's existing scheme work without DMS.
-Greeter theme synchronization is separate and is not needed for this setup.
+If chezmoi is skipped, only packages are installed. The old
+`/usr/local/share/nlzos/cli` directory is no longer maintained. You can remove
+it manually once your shell and Matugen config no longer reference it.
 
 ## Automatic profiles
 

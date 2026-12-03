@@ -1,5 +1,0 @@
-shell = "zsh"
-
-[plugins.nlzos]
-local = "/usr/local/share/nlzos/cli"
-use = ["integrations.zsh"]
