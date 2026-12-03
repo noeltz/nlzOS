@@ -1,6 +1,9 @@
 #!/bin/bash
 set -euo pipefail
 
+repo=${1:?Provide a dotfiles repository URL followed by the installer profiles}
+shift
+
 cd -- "$HOME"
 source_dir=$(chezmoi source-path)
 if [[ -d $source_dir ]]; then
@@ -20,11 +23,31 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cm=(chezmoi --source "$tmp/source" --config "$tmp/chezmoi.toml"
     --cache "$tmp/cache" --persistent-state "$tmp/state" --destination "$HOME")
-"${cm[@]}" init --depth 1 https://github.com/noeltz/dotfiles.git >&2
-# Older checkouts don't recognize bootstrap and would apply personal files.
-if [[ ! -f $tmp/source/.chezmoiignore.tmpl ]]; then
-    echo 'The dotfiles default branch does not support bootstrap yet.' >&2
-    exit 1
+if ! GIT_TERMINAL_PROMPT=0 git clone --depth 1 -- "$repo" "$tmp/source" </dev/null >&2; then
+    echo 'Skipped: could not clone dotfiles repository'
+    exit 0
 fi
-"${cm[@]}" apply --force --exclude=remove >&2
+
+source_root=$tmp/source
+if [[ -f $source_root/.chezmoiroot ]]; then
+    if ! source_root=$(realpath -e -- "$source_root/$(cat "$source_root/.chezmoiroot")") ||
+        [[ $source_root != "$tmp/source" && $source_root != "$tmp/source/"* ]] || [[ ! -d $source_root ]]; then
+        echo 'Skipped: invalid .chezmoiroot'
+        exit 0
+    fi
+fi
+
+marker=$(find "$source_root" -maxdepth 1 ! -name '.chezmoiroot' \
+    \( -name '.chezmoi*' -o -name 'dot_*' -o -name '*_dot_*' \) -print -quit)
+if [[ -z $marker ]]; then
+    echo 'Skipped: no recognizable chezmoi source entries'
+    exit 0
+fi
+if ! "${cm[@]}" init </dev/null >&2 ||
+    ! targets=$("${cm[@]}" managed --exclude=scripts,remove </dev/null) || [[ -z $targets ]]; then
+    echo 'Skipped: chezmoi preflight found no usable managed targets'
+    exit 0
+fi
+
+"${cm[@]}" apply --force --exclude=remove </dev/null >&2
 echo 'Applied bootstrap defaults; chezmoi is not connected'

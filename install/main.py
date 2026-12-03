@@ -110,7 +110,11 @@ def load_config(path):
     if not string_list(usb_ids) or any(not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", item) for item in usb_ids):
         raise ValueError("fingerprint_usb_ids must be a list of USB IDs in vendor:product hexadecimal format")
 
-    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}
+    dotfiles_repo = config.get("dotfiles_repo", "")
+    if not isinstance(dotfiles_repo, str):
+        raise ValueError("dotfiles_repo must be a string")
+
+    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip()
 
 
 def detect_hardware(usb_ids, console, summary):
@@ -304,7 +308,9 @@ def run_scripts(directory, active_profiles, console, summary, *, allow_missing=F
         summary["Scripts"] = f"Completed {len(completed)}/{len(scripts)}: {', '.join(completed)}"
 
 
-def apply_user_dotfiles(active_profiles):
+def apply_user_dotfiles(active_profiles, dotfiles_repo):
+    if not dotfiles_repo:
+        return "Skipped: no dotfiles repository configured"
     user = os.environ.get("SUDO_USER")
     if not user or os.environ.get("SUDO_UID", "0") == "0":
         return "Skipped: no non-root sudo caller"
@@ -312,7 +318,7 @@ def apply_user_dotfiles(active_profiles):
         return "Skipped: neither cli nor desktop selected"
     with Path(__file__).with_name("dotfiles.sh").open() as script:
         result = subprocess.run([
-            "/usr/bin/sudo", "-H", "-u", user, "--", "/bin/bash", "-s", "--", *active_profiles,
+            "/usr/bin/sudo", "-H", "-u", user, "--", "/bin/bash", "-s", "--", dotfiles_repo, *active_profiles,
         ], stdin=script, check=True, stdout=subprocess.PIPE, text=True)
     return result.stdout.strip()
 
@@ -351,7 +357,7 @@ def main():
     heading("Configuration")
     try:
         path = args.config.resolve()
-        script_directory, repositories, profiles, defaults, usb_ids = load_config(path)
+        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
         return stopped("Configuration", f"could not load {args.config}: {error}", 2)
 
@@ -397,7 +403,7 @@ def main():
 
     heading("User dotfiles")
     try:
-        summary["User dotfiles"] = apply_user_dotfiles(active_profiles)
+        summary["User dotfiles"] = apply_user_dotfiles(active_profiles, dotfiles_repo)
     except (OSError, subprocess.CalledProcessError) as error:
         summary["User dotfiles"] = "Failed"
         return stopped("User dotfiles", error)

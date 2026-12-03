@@ -1,4 +1,5 @@
 script_directory = "scripts"
+dotfiles_repo = "https://github.com/noeltz/dotfiles.git"
 default_profiles = ["base", "desktop", "cli"]
 fingerprint_usb_ids = []
 

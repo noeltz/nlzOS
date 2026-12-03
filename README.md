@@ -59,8 +59,21 @@ nlzOS block from `/etc/default/grub` and run
 Snapper settings are available in the corresponding `.before-nlzos` backups;
 restore only the changed settings if you have made other edits since.
 
-After system setup, the installer applies the CLI and/or desktop defaults from
-the latest default branch of `noeltz/dotfiles` as the user who invoked `sudo`.
+After system setup, the installer applies dotfiles from the latest default
+branch of the repository selected by `dotfiles_repo` in `config.toml`:
+
+```toml
+dotfiles_repo = "https://github.com/noeltz/dotfiles.git"
+```
+
+Set your own URL in a custom config and use `--config` to select it. Omit
+the key or leave it empty to disable the stage. An unreachable repository or
+one without recognizable chezmoi source entries and usable targets is skipped.
+The bundled repository selects CLI and/or desktop defaults using the nlzOS
+bootstrap profile. Other repositories follow their own configuration. Only
+use a repository you trust: chezmoi templates and scripts can run as your user.
+
+The installer runs this stage as the user who invoked `sudo`.
 It skips this step if that user already has a chezmoi source directory or if
 the installer is run directly as root. Otherwise it overwrites the selected
 files without prompting. The checkout and chezmoi state are temporary; the
