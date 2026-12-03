@@ -28,6 +28,29 @@ sudo ./install/install.sh --config /path/to/config.toml
 Review Zypper's proposal before confirming: an upgrade can replace or remove
 packages. Verify unfamiliar signing-key fingerprints independently.
 
+### System tuning
+
+The installer runs `scripts/optimize.sh` on every default installation. It
+configures a visible two-second boot menu and disables Plymouth on supported
+installations (systemd-boot, GRUB2-BLS, and classic GRUB2). It configures zram
+for the next boot unless zswap or custom zram is already in use, and leaves
+disk swap intact. It masks PackageKit when present and idle, sets Zypper's
+download concurrency to 10 for future operations, and configures Snapper root
+retention (10 ordinary, 4 important, 30-minute minimum age). It does not
+delete snapshots or change vendor or recommendation policy.
+
+After reboot, check `systemd-analyze time`, `cat /proc/swaps`, and
+`sudo snapper -c root get-config`. To undo, remove the nlzOS drop-ins in
+`/etc/systemd/zram-generator.conf.d/` and `/etc/zypp/zypp.conf.d/`, and unmask
+`packagekit.service` if it was masked by nlzOS. For systemd-boot or GRUB2-BLS,
+remove `/etc/kernel/cmdline.d/90-nlzos-plymouth.conf`, run
+`sudo sdbootutil update-all-entries`, and restore your old timeout with
+`sudo sdbootutil set-timeout SECONDS`. For classic GRUB, remove the marked
+nlzOS block from `/etc/default/grub` and run
+`sudo grub2-mkconfig -o /boot/grub2/grub.cfg`. Original classic GRUB and
+Snapper settings are available in the corresponding `.before-nlzos` backups;
+restore only the changed settings if you have made other edits since.
+
 After system setup, the installer applies the CLI and/or desktop defaults from
 the latest default branch of `noeltz/dotfiles` as the user who invoked `sudo`.
 It skips this step if that user already has a chezmoi source directory or if
