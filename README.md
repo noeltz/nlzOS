@@ -177,13 +177,15 @@ Qt environment variables. Verify them with `rpm -q adw-gtk3-theme qtengine`.
 The explicit `quickshell` request selects the
 stable package available from `dux-repo`, rather than leaving the runtime
 provider choice to DMS dependencies. Review any conflicts in Zypper; the
-installer does not force replacements. The desktop
-script installs V1's greetd and greeter-specific Niri configuration, including
-its German keyboard layout. It enables greetd for the next graphical boot
+installer does not force replacements. The desktop script uses Dux Greeter's
+stock Niri command and does not hardcode a greeter keyboard layout. It enables
+greetd for the next graphical boot
 without starting it, and wires DMS to the packaged Niri user session. It stops
 if it finds a conflicting display manager or an unexpected greeter command or
-account. It updates the stock Dux Greeter RPM's Niri command in place without
-changing other greetd settings. If a previous run stopped after installing the
+account. It creates a minimal greetd config if missing, or replaces the old
+nlzOS command without changing other valid greetd settings. Any old
+`/etc/greetd/niri.kdl` is left in place but no longer referenced by the stock
+command. If a previous run stopped after installing the
 RPMs, rerun the installer with this version before rebooting.
 The desktop bootstrap applies Niri and nlzOS environment defaults but installs
 no gaming tools. If your own Niri config already starts DMS, avoid combining
