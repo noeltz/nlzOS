@@ -1,5 +1,6 @@
 #!/bin/bash
 set -u
+export NLZOS_USER_LOCALE=${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}
 export LC_ALL=C
 
 status() {
@@ -47,7 +48,7 @@ esac
 
 runtime_status=0
 missing=()
-for package in python313-base python313-rich chezmoi git curl unzip fontconfig zram-generator; do
+for package in python313-base python313-rich chezmoi git curl unzip fontconfig zram-generator xdg-user-dirs; do
     /usr/bin/rpm -q --quiet "$package" || missing+=("$package")
 done
 

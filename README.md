@@ -30,7 +30,15 @@ packages. Verify unfamiliar signing-key fingerprints independently.
 
 ### System tuning
 
-The installer runs `scripts/optimize.sh` on every default installation. It
+The installer runs Bash modules in filename order: `01_optimize.sh`,
+`02_cli.sh`, `03_desktop.sh`, and `04_xdg_user_dirs.sh`. The last module
+initializes standard user folders for the non-root sudo caller before chezmoi,
+even if chezmoi is already connected. It leaves existing mappings alone.
+For a custom config directory, pass it explicitly as
+`sudo NLZOS_XDG_CONFIG_HOME="$XDG_CONFIG_HOME" ./install/install.sh` (absolute paths
+only), since sudo can strip it from the caller's environment.
+
+The installer runs `scripts/01_optimize.sh` on every default installation. It
 configures a visible two-second boot menu and disables Plymouth on supported
 installations (systemd-boot, GRUB2-BLS, and classic GRUB2). It configures zram
 for the next boot unless zswap or custom zram is already in use, and leaves
