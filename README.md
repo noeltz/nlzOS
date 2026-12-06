@@ -69,27 +69,35 @@ dotfiles_repo = "https://github.com/noeltz/dotfiles.git"
 Set your own URL in a custom config and use `--config` to select it. Omit
 the key or leave it empty to disable the stage. An unreachable repository or
 one without recognizable chezmoi source entries and usable targets is skipped.
-The bundled repository selects CLI and/or desktop defaults using the nlzOS
-bootstrap profile. Desktop runs set `NLZOS_DESKTOP_SHELL=noctalia`; CLI-only
-runs leave it unset. Publish the compatible dotfiles to the dotfiles repository's
-default branch (`main`) before publishing this installer change. Other
-repositories follow their own configuration. Only
-use a repository you trust: chezmoi templates and scripts can run as your user.
+The default dotfiles source deploys all public CLI and desktop configuration,
+including Noctalia's left bar and QtEngine template, even on CLI-only runs.
+Package profiles still control which packages the installer installs; deploying
+configuration does not install or activate desktop apps. The installer retains
+`NLZOS_CLI`, `NLZOS_DESKTOP`, and `NLZOS_DESKTOP_SHELL` for older or custom
+dotfiles sources. The current default source ignores those selectors and uses
+`NLZOS_DOTFILES_PROFILE=bootstrap` to exclude private targets. Only use a
+repository you trust: chezmoi templates and scripts can run as your user.
 
 The installer runs this stage as the user who invoked `sudo`.
 It skips this step if that user already has a chezmoi source directory or if
 the installer is run directly as root. Otherwise it overwrites the selected
 files without prompting. The checkout and chezmoi state are temporary; the
-binary stays installed. To connect later and apply your personal profile, run
-`chezmoi init https://github.com/noeltz/dotfiles.git`, review `chezmoi diff`,
-then run `chezmoi apply` as your regular user.
+binary stays installed. To connect later, run
+`chezmoi init https://github.com/noeltz/dotfiles.git` as your regular user.
+Private `nlzos-personal` targets require ordinary, non-bootstrap chezmoi use
+and explicit opt-in: run `chezmoi edit-config` and set `nlzosPersonal = true`
+in the `[data]` table. Bootstrap excludes those targets even if the setting
+is present. Review `chezmoi diff` before running `chezmoi apply`.
 
-Bootstrap installs the latest Nerdwand Mono Nerd Font TTFs into the user's
-font directory before applying the standard configs. Alacritty uses that
-family. This is a user install, not a system-wide font change.
-Desktop bootstrap supplies user defaults for Niri and Noctalia. Noctalia starts
-through the user's Niri autostart, not a system-wide service. If chezmoi is
-skipped, review your own Niri configuration to enable that autostart.
+On Linux, applicable dotfiles hooks install Nerdwand Mono in the user's font
+directory and set per-user toolkit font defaults where prerequisites are met.
+Noctalia starts through the user's Niri autostart, not a system-wide service.
+If chezmoi is skipped, review your own Niri configuration for that autostart.
+On an existing Dux installation, stop DMS and remove its startup wiring before
+applying the new Niri configuration. The retired DMS targets are no longer
+deployed; existing files and state are left for manual cleanup. See the
+[dotfiles README](https://github.com/noeltz/dotfiles#noctalia-desktop-defaults)
+for `bar.toml` and GUI override precedence.
 
 For QEMU/KVM validation, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
