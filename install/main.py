@@ -382,6 +382,16 @@ def main():
     automatic = [name for name, profile in profiles.items() if profile.get("detection") in hardware]
     active_profiles = list(dict.fromkeys([*defaults, *automatic]))
     summary["Active profiles"] = ", ".join(active_profiles) or "None"
+    bundled_script_directory = DEFAULT_CONFIG.parent / "scripts"
+    desktop_script = bundled_script_directory / "03_desktop.sh"
+    if "desktop" in active_profiles and script_directory == bundled_script_directory and desktop_script.is_file():
+        heading("Desktop preflight")
+        environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
+        try:
+            subprocess.run(["/bin/bash", "--", str(desktop_script), "--check"], env=environment, check=True)
+        except (OSError, subprocess.CalledProcessError) as error:
+            return stopped("Desktop preflight", error)
+
     heading("Profile packages")
     summary["Profile packages"] = "No installs confirmed"
     try:
@@ -396,7 +406,7 @@ def main():
     try:
         run_scripts(
             script_directory, active_profiles, console, summary,
-            allow_missing=path == DEFAULT_CONFIG and script_directory == DEFAULT_CONFIG.parent / "scripts",
+            allow_missing=path == DEFAULT_CONFIG and script_directory == bundled_script_directory,
         )
     except (OSError, ValueError) as error:
         return stopped("Script execution", error)

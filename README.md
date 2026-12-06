@@ -70,7 +70,10 @@ Set your own URL in a custom config and use `--config` to select it. Omit
 the key or leave it empty to disable the stage. An unreachable repository or
 one without recognizable chezmoi source entries and usable targets is skipped.
 The bundled repository selects CLI and/or desktop defaults using the nlzOS
-bootstrap profile. Other repositories follow their own configuration. Only
+bootstrap profile. Desktop runs set `NLZOS_DESKTOP_SHELL=noctalia`; CLI-only
+runs leave it unset. Publish the compatible dotfiles to the dotfiles repository's
+default branch (`main`) before publishing this installer change. Other
+repositories follow their own configuration. Only
 use a repository you trust: chezmoi templates and scripts can run as your user.
 
 The installer runs this stage as the user who invoked `sudo`.
@@ -84,8 +87,9 @@ then run `chezmoi apply` as your regular user.
 Bootstrap installs the latest Nerdwand Mono Nerd Font TTFs into the user's
 font directory before applying the standard configs. Alacritty uses that
 family. This is a user install, not a system-wide font change.
-Desktop bootstrap also uses it for the user's GSettings, GTK, QtEngine, and
-DMS defaults. Reopen applications and restart DMS to pick up the changes.
+Desktop bootstrap supplies user defaults for Niri and Noctalia. Noctalia starts
+through the user's Niri autostart, not a system-wide service. If chezmoi is
+skipped, review your own Niri configuration to enable that autostart.
 
 For QEMU/KVM validation, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
@@ -94,10 +98,14 @@ start without a usable output and leave the console black.
 On a minimal Tumbleweed VM, run the bundled configuration and look for
 `Installation complete` with `base`, `desktop`, and `cli` active, plus `kvm` on a
 detected KVM guest. Verify the new packages on KVM with
-`rpm -q dolphin qemu-guest-agent`. Reboot manually,
-select **Niri** in Dux Greeter, and run
-`systemctl --user is-active niri.service dms.service` in the session. Both should
-report `active`. In a stock Niri session, press **Super+T** to verify Alacritty
+`rpm -q dolphin qemu-guest-agent`. Before reboot, check that
+`systemctl is-enabled greetd.service` reports `enabled` and `systemctl get-default`
+reports `graphical.target`. On a fresh install greetd should not yet be active.
+Reboot manually, select **Niri** in Noctalia Greeter, and verify
+`systemctl --user is-active niri.service` reports `active`. With the Noctalia
+dotfiles applied, check that the shell appears and `pgrep -x noctalia` reports
+a running process. Check `stat -c '%a %U:%G' /var/lib/noctalia-greeter` after
+boot; expect `750 greeter:greeter`. Press **Super+T** to verify Alacritty
 opens. From Alacritty, run `dolphin "$HOME"` and confirm your home folder opens.
 
 From Alacritty in the Niri session, verify that the Settings portal responds:
@@ -112,11 +120,8 @@ busctl --user --timeout=10s call \
 A reply such as `v u 0` confirms the portal is reachable; `0` means no color
 preference is set.
 
-Run `dms doctor` from Alacritty opened in Niri, not from SSH or a text console.
-It checks the calling shell's environment: `XDG_SESSION_TYPE=tty` is expected
-outside the graphical session. Inside Niri, check with
-`printenv XDG_SESSION_TYPE WAYLAND_DISPLAY`; expect `wayland` and a Wayland socket
-name. Do not set `XDG_SESSION_TYPE` globally to silence the warning.
+From Alacritty inside Niri, run `printenv XDG_SESSION_TYPE WAYLAND_DISPLAY`;
+expect `wayland` and a Wayland socket name. A text console can report `tty`.
 
 For a failure check, use a custom config with a script that exits
 nonzero, followed by one that prints a message. Expect `Run stopped: Script
@@ -134,12 +139,11 @@ URLs are not recognized for runtime installation.
 
 ## Additional repositories
 
-The bundled configuration adds the stable `dux-dms` and `dux-repo` community
-OBS repositories for DMS and Dux Greeter, and `nlzOS-packages` for
+The bundled configuration adds the `nlzOS-packages` community OBS repository for
 `adw-gtk3-theme` and `qtengine`. Official repositories have preference at the
-standard Zypper priority of 99; the three community sources use 120. Review
-signing-key prompts before trusting a key. Legacy AvengeMedia repositories are
-not migrated automatically.
+standard Zypper priority of 99; `nlzOS-packages` uses 120. Review signing-key
+prompts before trusting a key. Existing Dux and AvengeMedia repositories and
+packages are not removed automatically.
 
 To configure another signed source, add a table like this to a copy of
 `config.toml`, replacing the example URL:
@@ -167,32 +171,32 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 ## Package profiles
 
-The default profiles are `base` (`jq`, `ripgrep`, and `rsync`), `cli` (below), and `desktop`
-(`adw-gtk3-theme`, `alacritty`, `audacious`, `cava`, `cups-pk-helper`, `dejavu-fonts`, `dms`,
-`dolphin`, `dux-greeter`, `greetd`, `kf6-kimageformats`, `libwayland-server0`, `matugen`,
-`mpv`, `niri`, `power-profiles-daemon`, `qtengine`, `quickshell`, `xdg-desktop-portal`, and
-`xdg-desktop-portal-gtk`). Matugen comes from the existing `dux-repo` source.
+The default profiles are `base` (`jq`, `micro-editor`, `ripgrep`, and `rsync`),
+`cli` (below), and `desktop` (see `config.toml` for the full list). Desktop
+installs Niri, Noctalia, Noctalia Greeter, and greetd with `greetd-branding-upstream`
+to ensure the stock config on fresh installs.
 The nlzOS theme packages are installed without applying a theme or changing
 Qt environment variables. Verify them with `rpm -q adw-gtk3-theme qtengine`.
-The explicit `quickshell` request selects the
-stable package available from `dux-repo`, rather than leaving the runtime
-provider choice to DMS dependencies. Review any conflicts in Zypper; the
-installer does not force replacements. The desktop script uses Dux Greeter's
-stock Niri command and does not hardcode a greeter keyboard layout. It enables
-greetd for the next graphical boot
-without starting it, and wires DMS to the packaged Niri user session. It stops
-if it finds a conflicting display manager or an unexpected greeter command or
-account. It creates a minimal greetd config if missing, or replaces the old
-nlzOS command without changing other valid greetd settings. Any old
-`/etc/greetd/niri.kdl` is left in place but no longer referenced by the stock
-command. If a previous run stopped after installing the
-RPMs, rerun the installer with this version before rebooting.
-The desktop bootstrap applies Niri and nlzOS environment defaults but installs
-no gaming tools. If your own Niri config already starts DMS, avoid combining
-that autostart with the packaged DMS user service.
+Review Zypper conflicts; the installer does not force replacements.
+
+With `desktop` active, a read-only preflight accepts only a missing greetd
+config, the stock Tumbleweed config (`vt = 1`, `agreety --cmd /bin/sh`, user
+`greeter`), or the exact minimal Noctalia config written by nlzOS. It refuses
+custom or Dux configs, additional settings (including an initial session),
+invalid TOML, symlinks, non-regular files, and the legacy system-level DMS
+dependency at `/etc/systemd/user/niri.service.wants/dms.service`. It does not
+remove that dependency or migrate old configs. The earliest refusal is after
+the `install.sh` snapshot upgrade, but before profile package installation;
+bootstrap and repository reconciliation may already have made changes.
+
+The desktop script repeats the guard before writing, checks for conflicting
+display managers, and configures `/usr/bin/noctalia-greeter-session` to run as
+`greeter`. It validates the packaged wrapper, account, and tmpfiles rule.
+Packaged tmpfiles manages `/var/lib/noctalia-greeter`, at latest on boot. The
+installer enables greetd for the next graphical boot without starting it.
 
 The bootstrap **Super+T** binding launches Alacritty. The desktop profile includes
-DejaVu fonts so a minimal installation has a system monospace font. nlzOS does
+DejaVu fonts so a minimal installation has a system monospace font. nlzOS
 also ships Kitty as an alternative terminal and does not overwrite unmanaged
 Niri `custom/` fragments.
 
@@ -215,8 +219,8 @@ the **host**: it requests libvirt, its QEMU driver, and virt-manager without
 installer-managed service, network, or group changes. Add the desired profile
 name to `default_profiles` in a custom config to activate it.
 
-Dux Search and additional PolicyKit agents are deferred: this release does
-not migrate the V1 search configuration or assume another agent is needed.
+The installer does not migrate the old search configuration or configure an
+additional PolicyKit agent.
 
 To validate package deduplication on a VM, edit a copy of `config.toml`:
 replace `default_profiles` and the profile
@@ -247,23 +251,18 @@ the directory containing that TOML for the default relative path).
 ## Desktop apps and CLI
 
 The default desktop also includes Firefox, Ark, Gwenview, KWrite, and Okular.
-Use DMS's application-theme settings for QtEngine, GTK and Alacritty. KWrite's
-editor color scheme is separate from its window theme and can be selected in
-KWrite. No theme preferences are changed by the installer.
+KWrite's editor color scheme is separate from its window theme and can be
+selected in KWrite. The installer does not synchronize application or greeter
+appearance with Noctalia.
 
 The `base` profile installs Micro. The `cli` profile installs Zsh, Sheldon,
 Starship, and daily CLI tools. Chezmoi supplies all user CLI defaults, sets
 Micro as `EDITOR` if unset, and does not change the account login shell.
 Run `nlzos-zsh-setup` to build the optional Sheldon bundle.
 
-Desktop bootstrap registers Starship and Micro templates for DMS to generate
-through Matugen. Enable user templates in DMS app theming and change the theme
-or wallpaper to generate colors. Open a new Zsh session afterward. Without
-generated themes, Starship and Micro still work with their existing defaults.
-
-If chezmoi is skipped, only packages are installed. The old
+If chezmoi is skipped, no user defaults are applied. The old
 `/usr/local/share/nlzos/cli` directory is no longer maintained. You can remove
-it manually once your shell and Matugen config no longer reference it.
+it manually once your configuration no longer references it.
 
 ## Automatic profiles
 

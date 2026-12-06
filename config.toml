@@ -4,20 +4,6 @@ default_profiles = ["base", "desktop", "cli"]
 fingerprint_usb_ids = []
 
 [[repositories]]
-alias = "dux-dms"
-url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dms/openSUSE_Tumbleweed"
-enabled = true
-autorefresh = true
-priority = 120
-
-[[repositories]]
-alias = "dux-repo"
-url = "https://download.opensuse.org/repositories/home:/duxlabs-dev:/dux-repo/openSUSE_Tumbleweed"
-enabled = true
-autorefresh = true
-priority = 120
-
-[[repositories]]
 alias = "nlzOS-packages"
 url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/openSUSE_Tumbleweed"
 enabled = true
@@ -29,10 +15,10 @@ packages = ["jq", "micro-editor", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
-    "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts", "dms",
-    "dbus-1-daemon", "dconf", "dolphin", "dux-greeter", "glib2-tools", "greetd",
+    "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts",
+    "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
-    "kitty", "matugen", "mpv", "niri", "power-profiles-daemon", "qtengine", "quickshell", "zsh",
+    "kitty", "mpv", "niri", "noctalia", "noctalia-greeter", "power-profiles-daemon", "qtengine", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
 ]
