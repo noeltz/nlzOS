@@ -27,7 +27,12 @@ import tomllib
 from pathlib import Path
 target = Path(sys.argv[1])
 check_only = sys.argv[2] == "--check"
-expected = b'[terminal]\nvt = 1\n\n[default_session]\ncommand = "/usr/bin/noctalia-greeter-session"\nuser = "greeter"\n'
+expected = (
+    b'[terminal]\nvt = 1\n\n[default_session]\n'
+    b'command = "/usr/bin/tuigreet --time --cmd /usr/bin/niri-session '
+    b'--env XDG_SESSION_TYPE=wayland --env XDG_CURRENT_DESKTOP=niri '
+    b'--env XDG_SESSION_DESKTOP=niri"\nuser = "greeter"\n'
+)
 # greetd 0.10.3 uses literal /bin/sh; the Factory spec only substitutes $SHELL.
 stock = {
     "terminal": {"vt": 1},
@@ -80,16 +85,11 @@ case $#:${1:-} in
     *) fail 'Usage: 03_desktop.sh [--check]' ;;
 esac
 
-[[ -f /usr/bin/noctalia-greeter-session && -x /usr/bin/noctalia-greeter-session ]] ||
-    fail 'The packaged Noctalia greeter session wrapper is missing or not executable.'
+[[ -f /usr/bin/tuigreet && -x /usr/bin/tuigreet ]] ||
+    fail 'The packaged tuigreet executable is missing or not executable.'
 [[ -x /usr/bin/noctalia ]] || fail 'The packaged Noctalia shell is missing.'
 getent passwd greeter >/dev/null || fail 'The packaged greeter account is missing.'
 getent group greeter >/dev/null || fail 'The packaged greeter group is missing.'
-tmpfiles_rule=/usr/lib/tmpfiles.d/noctalia-greeter.conf
-state_rule='^[[:blank:]]*d[[:blank:]]+/var/lib/noctalia-greeter[[:blank:]]+0750[[:blank:]]+greeter[[:blank:]]+greeter[[:blank:]]+-[[:blank:]]*$'
-if [[ ! -f $tmpfiles_rule ]] || ! grep -Eq "$state_rule" "$tmpfiles_rule"; then
-    fail "The packaged Noctalia greeter state rule is missing or unexpected: $tmpfiles_rule."
-fi
 [[ -f /usr/lib/systemd/user/niri.service ]] || fail 'The packaged Niri user service is missing.'
 [[ -x /usr/bin/niri-session && -f /usr/share/wayland-sessions/niri.desktop ]] ||
     fail 'The packaged Niri login session is missing.'
@@ -112,4 +112,4 @@ esac
 check_greeter_config --configure
 [[ $(systemctl is-enabled greetd.service || true) == enabled ]] || systemctl enable greetd.service
 [[ $boot_target == graphical.target ]] || systemctl set-default graphical.target
-printf 'Desktop configured. Select Niri in Noctalia Greeter after a manual reboot.\n'
+printf 'Desktop configured. Log in to Niri from tuigreet after a manual reboot.\n'

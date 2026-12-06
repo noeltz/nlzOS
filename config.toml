@@ -18,7 +18,7 @@ packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "cava", "cups-pk-helper", "dejavu-fonts",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
-    "kitty", "mpv", "niri", "noctalia", "noctalia-greeter", "power-profiles-daemon", "qtengine", "zsh",
+    "kitty", "mpv", "niri", "noctalia", "power-profiles-daemon", "qtengine", "tuigreet", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
 ]

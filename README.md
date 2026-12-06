@@ -101,11 +101,10 @@ detected KVM guest. Verify the new packages on KVM with
 `rpm -q dolphin qemu-guest-agent`. Before reboot, check that
 `systemctl is-enabled greetd.service` reports `enabled` and `systemctl get-default`
 reports `graphical.target`. On a fresh install greetd should not yet be active.
-Reboot manually, select **Niri** in Noctalia Greeter, and verify
-`systemctl --user is-active niri.service` reports `active`. With the Noctalia
-dotfiles applied, check that the shell appears and `pgrep -x noctalia` reports
-a running process. Check `stat -c '%a %U:%G' /var/lib/noctalia-greeter` after
-boot; expect `750 greeter:greeter`. Press **Super+T** to verify Alacritty
+Reboot manually, select **Niri** via **F3** in tuigreet, then log out and
+test the default login path as well. With the Noctalia dotfiles applied,
+check that the shell appears and `pgrep -x noctalia` reports one process.
+Run the session checks below from inside Niri. Press **Super+T** to verify Alacritty
 opens. From Alacritty, run `dolphin "$HOME"` and confirm your home folder opens.
 
 From Alacritty in the Niri session, verify that the Settings portal responds:
@@ -173,7 +172,7 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 The default profiles are `base` (`jq`, `micro-editor`, `ripgrep`, and `rsync`),
 `cli` (below), and `desktop` (see `config.toml` for the full list). Desktop
-installs Niri, Noctalia, Noctalia Greeter, and greetd with `greetd-branding-upstream`
+installs Niri, Noctalia, tuigreet, and greetd with `greetd-branding-upstream`
 to ensure the stock config on fresh installs.
 The nlzOS theme packages are installed without applying a theme or changing
 Qt environment variables. Verify them with `rpm -q adw-gtk3-theme qtengine`.
@@ -190,10 +189,41 @@ the `install.sh` snapshot upgrade, but before profile package installation;
 bootstrap and repository reconciliation may already have made changes.
 
 The desktop script repeats the guard before writing, checks for conflicting
-display managers, and configures `/usr/bin/noctalia-greeter-session` to run as
-`greeter`. It validates the packaged wrapper, account, and tmpfiles rule.
-Packaged tmpfiles manages `/var/lib/noctalia-greeter`, at latest on boot. The
-installer enables greetd for the next graphical boot without starting it.
+display managers, and configures tuigreet to run as `greeter`. The default
+login runs the packaged `niri-session` with Wayland and Niri session metadata.
+`niri-session` uses the normal user bus, imports the activation environment,
+and manages `niri.service`; no extra `dbus-run-session` wrapper is needed.
+The installer enables greetd for the next graphical boot without starting it.
+
+#### Switch an existing Noctalia Greeter manually
+
+Installer reruns do not convert an existing greeter configuration. With a
+working recovery TTY, install `tuigreet` using `sudo zypper install tuigreet`.
+Keep `noctalia-greeter` installed until you have tested the replacement. Back
+up `/etc/greetd/config.toml` to a separate file with `sudo cp -a`, then use
+`sudoedit /etc/greetd/config.toml` to replace only the `[default_session]`
+command:
+
+```toml
+command = "/usr/bin/tuigreet --time --cmd /usr/bin/niri-session --env XDG_SESSION_TYPE=wayland --env XDG_CURRENT_DESKTOP=niri --env XDG_SESSION_DESKTOP=niri"
+```
+
+Reboot manually rather than restarting greetd from within Niri. Test
+**F3 → Niri**, logout, and login with the default command. From a terminal
+inside each graphical session, check:
+
+```sh
+systemctl --user is-active niri.service graphical-session.target
+busctl --user list
+loginctl show-session "$XDG_SESSION_ID" -p Type -p Desktop -p State
+printf '%s\n' "$XDG_SESSION_TYPE" "$XDG_CURRENT_DESKTOP" "$WAYLAND_DISPLAY"
+pgrep -ax noctalia
+```
+
+Expect active units, a working user bus, a Wayland session and one Noctalia
+shell process. If the default command fails but F3 works, use F3 while
+diagnosing the login handoff. To roll back, restore the backed-up greetd
+config from the recovery TTY and reboot. No PAM or Polkit changes are needed.
 
 The bootstrap **Super+T** binding launches Alacritty. The desktop profile includes
 DejaVu fonts so a minimal installation has a system monospace font. nlzOS
