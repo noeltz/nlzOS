@@ -20,6 +20,66 @@ def result(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
+class BraveRepositoryTests(unittest.TestCase):
+    def setUp(self):
+        _, repositories, profiles, defaults, _, _ = main.load_config(main.DEFAULT_CONFIG)
+        self.repository = next(repo for repo in repositories if repo["alias"] == "brave-browser")
+        self.profiles = profiles
+        self.defaults = defaults
+        self.console = Mock()
+        self.summary = {}
+        patcher = patch.object(main.subprocess, "run")
+        self.run = patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def test_bundled_configuration(self):
+        self.assertEqual(self.repository, {
+            "alias": "brave-browser",
+            "url": "https://brave-browser-rpm-release.s3.brave.com/$basearch",
+            "enabled": True,
+            "autorefresh": True,
+        })
+        self.assertIn("desktop", self.defaults)
+        self.assertEqual(self.profiles["desktop"]["packages"].count("brave-origin"), 1)
+        self.assertIn("MozillaFirefox", self.profiles["desktop"]["packages"])
+
+    def test_adds_and_refreshes_repository_with_gpg_check(self):
+        self.run.side_effect = [result(stdout=b"<stream><repo-list/></stream>"), result(), result()]
+
+        main.reconcile_repositories([self.repository], self.console, self.summary)
+
+        self.assertEqual(self.run.call_args_list, [
+            call([main.ZYPPER, "--xmlout", "--no-refresh", "repos", "--uri"],
+                 stdout=subprocess.PIPE, check=True),
+            call([main.ZYPPER, "addrepo", "--gpgcheck", "--enable", "--refresh", "--",
+                  self.repository["url"], "brave-browser"], check=True),
+            call([main.ZYPPER, "refresh", "--", "brave-browser"], check=True),
+        ])
+
+    def test_existing_repository_is_unchanged(self):
+        self.run.return_value = result(stdout=(
+            '<stream><repo-list><repo alias="brave-browser" enabled="1" autorefresh="1" '
+            'gpgcheck="1" repo_gpgcheck="1"><url>' + self.repository["url"] +
+            '</url></repo></repo-list></stream>'
+        ))
+
+        main.reconcile_repositories([self.repository], self.console, self.summary)
+
+        self.assertEqual(self.run.call_count, 1)
+        self.assertEqual(self.summary, {"Repositories": "Already correct"})
+
+    def test_conflicting_repository_url_fails_before_mutation(self):
+        self.run.return_value = result(stdout=(
+            '<stream><repo-list><repo alias="brave-browser">'
+            '<url>https://example.com/other</url></repo></repo-list></stream>'
+        ))
+
+        with self.assertRaisesRegex(ValueError, "no source was changed"):
+            main.reconcile_repositories([self.repository], self.console, self.summary)
+
+        self.assertEqual(self.run.call_count, 1)
+
+
 class InstallProfilesTests(unittest.TestCase):
     def setUp(self):
         self.console = Mock()
