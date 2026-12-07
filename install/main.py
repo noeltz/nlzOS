@@ -29,6 +29,7 @@ REPOSITORY_FLAGS = {
     "autorefresh": ("--no-refresh", "--refresh"),
     "priority": "--priority",
 }
+REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
 
 
 def string_list(value):
@@ -168,6 +169,20 @@ def detect_hardware(usb_ids, console, summary):
     return matches
 
 
+def repository_basearch():
+    # libzypp derives its native architecture from uname; Brave supports these two.
+    architecture = os.uname().machine
+    if architecture not in {"x86_64", "aarch64"}:
+        raise ValueError(f"cannot safely resolve repository $basearch on {architecture!r}")
+    return architecture
+
+
+def normalized_repository_url(url):
+    if REPOSITORY_BASEARCH.search(url):
+        url = REPOSITORY_BASEARCH.sub(repository_basearch(), url)
+    return url.rstrip("/")
+
+
 def reconcile_repositories(repositories, console, summary):
     if not repositories:
         console.print("No additional repositories configured.")
@@ -190,7 +205,8 @@ def reconcile_repositories(repositories, console, summary):
             continue
         repo = current[alias]
         urls = [item.text or "" for item in repo.findall("url")]
-        if [item.rstrip("/") for item in urls] != [url.rstrip("/")]:
+        if ([item.rstrip("/") for item in urls] != [url.rstrip("/")]
+                and [normalized_repository_url(item) for item in urls] != [normalized_repository_url(url)]):
             raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but configuration requests {url!r}; no source was changed")
         if repo.get("gpgcheck") != "1" or not any(
             repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")

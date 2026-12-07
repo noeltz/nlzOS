@@ -20,6 +20,25 @@ def result(returncode=0, stdout="", stderr=""):
     return subprocess.CompletedProcess([], returncode, stdout, stderr)
 
 
+class RepositoryUrlTests(unittest.TestCase):
+    def test_native_brave_architectures(self):
+        for arch in ("x86_64", "aarch64"):
+            with self.subTest(arch=arch), patch.object(main.os, "uname", return_value=Mock(machine=arch)):
+                self.assertEqual(main.repository_basearch(), arch)
+
+    def test_unsupported_architecture_fails_closed(self):
+        with patch.object(main.os, "uname", return_value=Mock(machine="armv7l")):
+            with self.assertRaisesRegex(ValueError, "cannot safely resolve"):
+                main.normalized_repository_url("https://example.com/$basearch")
+
+    def test_variable_name_must_match_exactly(self):
+        with patch.object(main, "repository_basearch") as architecture:
+            for variable in ("$basearchitecture", "$basearch_extra", "${basearch_extra}"):
+                url = "https://example.com/" + variable
+                self.assertEqual(main.normalized_repository_url(url), url)
+            architecture.assert_not_called()
+
+
 class BraveRepositoryTests(unittest.TestCase):
     def setUp(self):
         _, repositories, profiles, defaults, _, _ = main.load_config(main.DEFAULT_CONFIG)
@@ -77,6 +96,61 @@ class BraveRepositoryTests(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "no source was changed"):
             main.reconcile_repositories([self.repository], self.console, self.summary)
 
+        self.assertEqual(self.run.call_count, 1)
+
+    def test_expanded_repository_matches_target_architecture(self):
+        for arch in ("x86_64", "aarch64"):
+            for variable in ("$basearch", "${basearch}"):
+                with self.subTest(arch=arch, variable=variable):
+                    desired = dict(self.repository, url=self.repository["url"].replace("$basearch", variable))
+                    self.run.reset_mock()
+                    self.run.return_value = result(stdout=(
+                        '<stream><repo-list><repo alias="brave-browser" enabled="1" autorefresh="1" '
+                        'gpgcheck="1" repo_gpgcheck="1"><url>' +
+                        desired["url"].replace(variable, arch) + '/</url></repo></repo-list></stream>'
+                    ))
+                    with patch.object(main, "repository_basearch", return_value=arch):
+                        main.reconcile_repositories([desired], self.console, self.summary)
+                    self.assertEqual(self.run.call_count, 1)
+                    self.assertEqual(self.summary, {"Repositories": "Already correct"})
+
+    def test_different_architecture_is_rejected(self):
+        self.run.return_value = result(stdout=(
+            '<stream><repo-list><repo alias="brave-browser"><url>' +
+            self.repository["url"].replace("$basearch", "aarch64") +
+            '</url></repo></repo-list></stream>'
+        ))
+        with patch.object(main, "repository_basearch", return_value="x86_64"):
+            with self.assertRaisesRegex(ValueError, "no source was changed"):
+                main.reconcile_repositories([self.repository], self.console, self.summary)
+        self.assertEqual(self.run.call_count, 1)
+
+    def test_basearch_is_not_a_wildcard(self):
+        for url in (
+            "https://example.com/x86_64",
+            "https://brave-browser-rpm-release.s3.brave.com/other/x86_64",
+            "https://brave-browser-rpm-release.s3.brave.com/x86_64-extra",
+        ):
+            with self.subTest(url=url):
+                self.run.reset_mock()
+                self.run.return_value = result(stdout=(
+                    '<stream><repo-list><repo alias="brave-browser"><url>' + url +
+                    '</url></repo></repo-list></stream>'
+                ))
+                with patch.object(main, "repository_basearch", return_value="x86_64"):
+                    with self.assertRaisesRegex(ValueError, "no source was changed"):
+                        main.reconcile_repositories([self.repository], self.console, self.summary)
+                self.assertEqual(self.run.call_count, 1)
+
+    def test_expanded_repository_still_requires_gpg_checking(self):
+        self.run.return_value = result(stdout=(
+            '<stream><repo-list><repo alias="brave-browser" gpgcheck="0"><url>' +
+            self.repository["url"].replace("$basearch", "x86_64") +
+            '</url></repo></repo-list></stream>'
+        ))
+        with patch.object(main, "repository_basearch", return_value="x86_64"):
+            with self.assertRaisesRegex(ValueError, "GPG checking enabled"):
+                main.reconcile_repositories([self.repository], self.console, self.summary)
         self.assertEqual(self.run.call_count, 1)
 
 
