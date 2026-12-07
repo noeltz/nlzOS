@@ -194,17 +194,21 @@ Review Zypper conflicts; the installer does not force replacements.
 
 With `desktop` active, a read-only preflight accepts only a missing greetd
 config, the stock Tumbleweed config (`vt = 1`, `agreety --cmd /bin/sh`, user
-`greeter`), or the exact minimal Noctalia config written by nlzOS. It refuses
+`greeter`), or the exact current or previous tuigreet config written by nlzOS. It refuses
 custom or Dux configs, additional settings (including an initial session),
 invalid TOML, symlinks, non-regular files, and the legacy system-level DMS
 dependency at `/etc/systemd/user/niri.service.wants/dms.service`. It does not
-remove that dependency or migrate old configs. The earliest refusal is after
+remove that dependency or migrate custom configs. The earliest refusal is after
 the `install.sh` snapshot upgrade, but before profile package installation;
 bootstrap and repository reconciliation may already have made changes.
 
 The desktop script repeats the guard before writing, checks for conflicting
 display managers, and configures tuigreet to run as `greeter`. The default
 login runs the packaged `niri-session` with Wayland and Niri session metadata.
+Tuigreet remembers the last successful username and selected session in
+`/var/cache/tuigreet`; an F3 session selection overrides the default command on
+subsequent logins. The installer creates the cache for `greeter` if missing and
+refuses an existing cache that is a symlink, incorrectly owned, or not writable.
 `niri-session` uses the normal user bus, imports the activation environment,
 and manages `niri.service`; no extra `dbus-run-session` wrapper is needed.
 The installer enables greetd for the next graphical boot without starting it.
@@ -215,7 +219,7 @@ requires a deliberate manual migration. It does not change the current session.
 
 #### Switch an existing Noctalia Greeter manually
 
-Installer reruns do not convert an existing greeter configuration. With a
+Installer reruns do not convert a custom greeter configuration. With a
 working recovery TTY, install `tuigreet` using `sudo zypper install tuigreet`.
 Keep `noctalia-greeter` installed until you have tested the replacement. Back
 up `/etc/greetd/config.toml` to a separate file with `sudo cp -a`, then use
@@ -223,7 +227,7 @@ up `/etc/greetd/config.toml` to a separate file with `sudo cp -a`, then use
 command:
 
 ```toml
-command = "/usr/bin/tuigreet --time --cmd /usr/bin/niri-session --env XDG_SESSION_TYPE=wayland --env XDG_CURRENT_DESKTOP=niri --env XDG_SESSION_DESKTOP=niri"
+command = "/usr/bin/tuigreet --time --remember --remember-session --cmd /usr/bin/niri-session --env XDG_SESSION_TYPE=wayland --env XDG_CURRENT_DESKTOP=niri --env XDG_SESSION_DESKTOP=niri"
 ```
 
 Reboot manually rather than restarting greetd from within Niri. Test

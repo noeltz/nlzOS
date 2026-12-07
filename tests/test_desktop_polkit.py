@@ -37,11 +37,15 @@ class DesktopPolkitTests(unittest.TestCase):
         source = source.replace("/usr/bin/python3.13", "__TEST_PYTHON__")
         source = source.replace("/usr/", str(self.root / "usr") + "/")
         source = source.replace("/etc/", str(self.root / "etc") + "/")
+        source = source.replace("/var/cache/", str(self.root / "var/cache") + "/")
         source = source.replace("__TEST_PYTHON__", sys.executable)
         self.script = self.root / "desktop.sh"
         self.script.write_text(source)
 
         self.stub("getent", 'exit 0')
+        self.stub("id", '/usr/bin/id -u')
+        self.stub("runuser", 'test -w "${@: -1}"')
+        self.stub("install", 'mkdir -p "${@: -1}"')
         self.stub("rpm", 'exit "${RPM_STATUS:-1}"')
         self.stub("systemctl", '''
 case "$*" in
@@ -95,6 +99,44 @@ esac
         self.assertEqual(second.returncode, 0, second.stderr)
         self.assertEqual(self.link.resolve(), self.unit)
         self.assertEqual(len(self.add_wants()), 1)
+
+    def test_greeter_remembers_username_and_session(self):
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        config = (self.root / "etc/greetd/config.toml").read_text()
+        self.assertIn("--time --remember --remember-session --cmd", config)
+        self.assertTrue((self.root / "var/cache/tuigreet").is_dir())
+
+    def test_previous_managed_greeter_is_migrated(self):
+        first = self.run_script()
+        self.assertEqual(first.returncode, 0, first.stderr)
+        config = self.root / "etc/greetd/config.toml"
+        previous = config.read_text().replace(" --remember --remember-session", "")
+        config.write_text(previous)
+        check = self.run_script("--check")
+        self.assertEqual(check.returncode, 0, check.stderr)
+        self.assertEqual(config.read_text(), previous)
+        result = self.run_script()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("--remember --remember-session", config.read_text())
+
+    def test_custom_greeter_is_not_replaced(self):
+        config = self.root / "etc/greetd/config.toml"
+        config.parent.mkdir(parents=True)
+        config.write_text('[default_session]\ncommand = "custom"\nuser = "greeter"\n')
+        original = config.read_text()
+        result = self.run_script("--check")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertEqual(config.read_text(), original)
+
+    def test_symlink_cache_is_rejected(self):
+        cache = self.root / "var/cache/tuigreet"
+        cache.parent.mkdir(parents=True)
+        cache.symlink_to(self.root, target_is_directory=True)
+        result = self.run_script()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("is a symlink", result.stderr)
+        self.assertTrue(cache.is_symlink())
 
     def test_missing_or_nonexecutable_assets_fail_before_mutation(self):
         for asset, action, message in [

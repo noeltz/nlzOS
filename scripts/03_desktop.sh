@@ -27,12 +27,13 @@ import tomllib
 from pathlib import Path
 target = Path(sys.argv[1])
 check_only = sys.argv[2] == "--check"
-expected = (
+previous = (
     b'[terminal]\nvt = 1\n\n[default_session]\n'
     b'command = "/usr/bin/tuigreet --time --cmd /usr/bin/niri-session '
     b'--env XDG_SESSION_TYPE=wayland --env XDG_CURRENT_DESKTOP=niri '
     b'--env XDG_SESSION_DESKTOP=niri"\nuser = "greeter"\n'
 )
+expected = previous.replace(b'tuigreet --time --cmd', b'tuigreet --time --remember --remember-session --cmd')
 # greetd 0.10.3 uses literal /bin/sh; the Factory spec only substitutes $SHELL.
 stock = {
     "terminal": {"vt": 1},
@@ -49,9 +50,10 @@ try:
         original = target.read_bytes()
         if original == expected:
             sys.exit(0)
-        data = tomllib.loads(original.decode("utf-8"))
-        if data != stock or type(data["terminal"]["vt"]) is not int:
-            raise ValueError(f"unexpected greetd configuration in {target}; review it before rerunning")
+        if original != previous:
+            data = tomllib.loads(original.decode("utf-8"))
+            if data != stock or type(data["terminal"]["vt"]) is not int:
+                raise ValueError(f"unexpected greetd configuration in {target}; review it before rerunning")
 
     if check_only:
         sys.exit(0)
@@ -90,6 +92,15 @@ esac
 [[ -x /usr/bin/noctalia ]] || fail 'The packaged Noctalia shell is missing.'
 getent passwd greeter >/dev/null || fail 'The packaged greeter account is missing.'
 getent group greeter >/dev/null || fail 'The packaged greeter group is missing.'
+cache=/var/cache/tuigreet
+if [[ -e $cache || -L $cache ]]; then
+    [[ -d $cache && ! -L $cache ]] || fail "Greeter cache $cache is not a directory or is a symlink."
+    [[ $(stat -c %u -- "$cache") == "$(id -u greeter)" ]] ||
+        fail "Greeter cache $cache is not owned by greeter; review it before rerunning."
+    runuser -u greeter -- test -w "$cache" || fail "Greeter cache $cache is not writable by greeter."
+else
+    install -d -m 0755 -o greeter -g greeter -- "$cache" || fail "Could not create greeter cache $cache."
+fi
 [[ -f /usr/lib/systemd/user/niri.service ]] || fail 'The packaged Niri user service is missing.'
 [[ -x /usr/bin/niri-session && -f /usr/share/wayland-sessions/niri.desktop ]] ||
     fail 'The packaged Niri login session is missing.'
