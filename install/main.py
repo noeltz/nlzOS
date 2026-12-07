@@ -267,7 +267,8 @@ def install_profiles(profiles, active_profiles, console, summary):
         return
 
     console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
-    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
+    options = ["--no-recommends"] if "desktop" in active_profiles else []
+    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", *options, "--", *missing])
     if result.returncode not in (0, 102):
         raise ValueError(f"Zypper exited with status {result.returncode}; review the transaction output above")
     remaining = missing_packages(packages)

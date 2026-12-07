@@ -109,6 +109,33 @@ case "$boot_target" in
     *) fail "Unexpected default boot target: $boot_target. Review it before rerunning." ;;
 esac
 
+agent_link=/etc/systemd/user/niri.service.wants/plasma-polkit-agent.service
+if rpm -q polkit-gnome >/dev/null; then
+    printf 'Desktop setup: Existing GNOME Polkit agent retained; automatic migration to KDE is out of scope.\n'
+    if [[ -e $agent_link || -L $agent_link ]]; then
+        fail "Existing KDE Polkit dependency at $agent_link may conflict with GNOME. Review it before rerunning."
+    fi
+else
+    rpm_status=$?
+    [[ $rpm_status == 1 ]] || fail "Could not query the GNOME Polkit package (RPM exit $rpm_status)."
+    agent=/usr/libexec/polkit-kde-authentication-agent-1
+    agent_unit=/usr/lib/systemd/user/plasma-polkit-agent.service
+    [[ -f $agent && -x $agent ]] || fail 'The packaged KDE Polkit agent executable is missing or not executable.'
+    [[ -f $agent_unit ]] || fail 'The packaged KDE Polkit agent user service is missing.'
+    [[ ! -e /etc/systemd/user/plasma-polkit-agent.service && ! -L /etc/systemd/user/plasma-polkit-agent.service ]] ||
+        fail 'A local KDE Polkit service override or mask exists. Review it before rerunning.'
+    if [[ -e $agent_link || -L $agent_link ]]; then
+        [[ -L $agent_link && $(readlink -f -- "$agent_link") == "$agent_unit" ]] ||
+            fail "Conflicting KDE Polkit dependency at $agent_link. Review it before rerunning."
+    else
+        systemctl --global add-wants niri.service plasma-polkit-agent.service ||
+            fail 'Could not attach the KDE Polkit agent to Niri.'
+        [[ -L $agent_link && $(readlink -f -- "$agent_link") == "$agent_unit" ]] ||
+            fail "KDE Polkit dependency was not created as expected at $agent_link."
+    fi
+    printf 'Desktop setup: KDE Polkit agent configured for future Niri logins.\n'
+fi
+
 check_greeter_config --configure
 [[ $(systemctl is-enabled greetd.service || true) == enabled ]] || systemctl enable greetd.service
 [[ $boot_target == graphical.target ]] || systemctl set-default graphical.target

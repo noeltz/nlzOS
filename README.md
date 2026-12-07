@@ -180,8 +180,14 @@ enabled repositories can participate in the initial `zypper dup` on later runs.
 
 The default profiles are `base` (`jq`, `micro-editor`, `ripgrep`, and `rsync`),
 `cli` (below), and `desktop` (see `config.toml` for the full list). Desktop
-installs Niri, Noctalia, tuigreet, and greetd with `greetd-branding-upstream`
-to ensure the stock config on fresh installs.
+installs Niri, Noctalia, tuigreet, the KDE Polkit authentication agent, and
+greetd with `greetd-branding-upstream` to ensure the stock config on fresh
+installs. It explicitly includes `xwayland-satellite` for X11 applications.
+When `desktop` is active, the combined profile package transaction uses
+`--no-recommends`, including for packages from other active profiles. CLI-only
+transactions, Zypper's global configuration, and the initial distribution
+upgrade are unchanged. This does not remove existing packages or guarantee they
+will remain absent after unrelated package-manager operations.
 The nlzOS theme packages are installed without applying a theme or changing
 Qt environment variables. Verify them with `rpm -q adw-gtk3-theme qtengine`.
 Review Zypper conflicts; the installer does not force replacements.
@@ -202,6 +208,10 @@ login runs the packaged `niri-session` with Wayland and Niri session metadata.
 `niri-session` uses the normal user bus, imports the activation environment,
 and manages `niri.service`; no extra `dbus-run-session` wrapper is needed.
 The installer enables greetd for the next graphical boot without starting it.
+On a minimal fresh install without the GNOME Polkit agent, it also attaches the
+packaged KDE agent to Niri for future logins. If `polkit-gnome` is already
+installed, nlzOS retains it and skips enabling the KDE agent; switching agents
+requires a deliberate manual migration. It does not change the current session.
 
 #### Switch an existing Noctalia Greeter manually
 
