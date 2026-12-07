@@ -1,6 +1,7 @@
 """Apply the nlzOS post-installation configuration."""
 
 import argparse
+from contextlib import nullcontext
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ from xml.etree import ElementTree
 
 try:
     from rich.console import Console
+    from rich import box
+    from rich.panel import Panel
     from rich.table import Table
     from rich.text import Text
 except ImportError as error:
@@ -30,6 +33,30 @@ REPOSITORY_FLAGS = {
     "priority": "--priority",
 }
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
+
+
+def message(console, label, detail, style="cyan"):
+    text = Text(f"  {label}  ", style=style)
+    text.append(str(detail))
+    console.print(text)
+
+
+def handoff(console):
+    message(console, "ZYPPER", "Review the output, proposed changes, and any signing-key prompts below.")
+
+
+def show_summary(console, summary, title, style):
+    table = Table(title=title, title_style=style, border_style="magenta", box=box.ASCII, expand=True)
+    table.add_column("Stage", style="cyan", ratio=1)
+    table.add_column("Result", ratio=3, overflow="fold")
+    for label, value in summary.items():
+        table.add_row(Text(label), Text(value))
+    console.print(table)
+
+
+def show_error(console, stage, error):
+    console.print(Panel(Text(str(error)), title=Text(f"FAILED: {stage}", style="bold red"),
+                        border_style="red", box=box.ASCII, expand=False))
 
 
 def string_list(value):
@@ -165,7 +192,7 @@ def detect_hardware(usb_ids, console, summary):
             fingerprint = f"matched USB IDs: {', '.join(sorted(found))}"
 
     summary["Hardware"] = f"Virtualization: {virtualization}\nLaptop: {laptop}\nFingerprint: {fingerprint}"
-    console.print(Text(summary["Hardware"]))
+    message(console, "OK", summary["Hardware"], "green")
     return matches
 
 
@@ -215,7 +242,6 @@ def reconcile_repositories(repositories, console, summary):
 
     refresh = []
     changes_made = []
-    summary["Repositories"] = "No changes confirmed"
     for desired in repositories:
         alias, url = desired["alias"], desired["url"]
         repo = current.get(alias)
@@ -233,14 +259,16 @@ def reconcile_repositories(repositories, console, summary):
 
         if repo is None:
             console.print(Text(f"Adding repository {alias}."))
+            handoff(console)
             subprocess.run([ZYPPER, "addrepo", "--gpgcheck", *options, "--", url, alias], check=True)
             changes_made.append(f"Added {alias}")
         elif options:
             console.print(Text(f"Updating repository {alias}: {', '.join(changes)}."))
+            handoff(console)
             subprocess.run([ZYPPER, "modifyrepo", *options, "--", alias], check=True)
             changes_made.append(f"Updated {alias}")
         else:
-            console.print(Text(f"Repository {alias} is already correct."))
+            message(console, "OK", f"Repository {alias} is already correct.", "green")
             continue
 
         summary["Repositories"] = "\n".join(changes_made)
@@ -249,6 +277,7 @@ def reconcile_repositories(repositories, console, summary):
 
     if refresh:
         console.print(Text(f"Refreshing changed repositories: {', '.join(refresh)}."))
+        handoff(console)
         subprocess.run([ZYPPER, "refresh", "--", *refresh], check=True)
         summary["Repositories"] += f"\nRefreshed: {', '.join(refresh)}"
     if not changes_made:
@@ -283,6 +312,7 @@ def install_profiles(profiles, active_profiles, console, summary):
         return
 
     console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
+    handoff(console)
     options = ["--no-recommends"] if "desktop" in active_profiles else []
     result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", *options, "--", *missing])
     if result.returncode not in (0, 102):
@@ -300,15 +330,8 @@ def install_profiles(profiles, active_profiles, console, summary):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
 
-def run_scripts(directory, active_profiles, console, summary, *, allow_missing=False):
-    try:
-        entries = list(directory.iterdir())
-    except FileNotFoundError:
-        if not allow_missing:
-            raise
-        entries = []
-
-    scripts = sorted(entry for entry in entries if entry.suffix == ".sh" and entry.is_file())
+def run_scripts(directory, active_profiles, console, summary):
+    scripts = sorted(entry for entry in directory.iterdir() if entry.suffix == ".sh" and entry.is_file())
     if not scripts:
         console.print("No shell scripts to run.")
         summary["Scripts"] = "None found"
@@ -317,11 +340,12 @@ def run_scripts(directory, active_profiles, console, summary, *, allow_missing=F
     environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
     completed = []
     for index, script in enumerate(scripts, start=1):
-        console.print(Text(f"Running script {index}/{len(scripts)}: {script.name}"))
+        message(console, f"MODULE {index}/{len(scripts)}", f"{script.name} (output follows)")
         result = subprocess.run(["/bin/bash", "--", str(script)], env=environment)
         if result.returncode:
             raise ValueError(f"{script.name} exited with status {result.returncode}; later scripts were not run")
         completed.append(script.name)
+        message(console, "OK", f"Completed {script.name}.", "green")
         summary["Scripts"] = f"Completed {len(completed)}/{len(scripts)}: {', '.join(completed)}"
 
 
@@ -344,32 +368,28 @@ def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
     parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
     args = parser.parse_args()
-    console = Console()
+    plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
+    console = Console(no_color=plain, color_system=None if plain else "auto")
+    errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
     summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts", "User dotfiles"), "Not reached")
     summary["Reboot"] = os.environ.get("NLZOS_BOOTSTRAP_REBOOT", "Not checked by bootstrap")
 
-    def show_summary(title, style):
-        table = Table(title=title, title_style=style, border_style="magenta")
-        table.add_column("Stage", style="bold")
-        table.add_column("Result")
-        for label, value in summary.items():
-            table.add_row(label, Text(value))
-        console.print(table)
-
+    stage_number = 0
     def heading(stage):
-        console.rule(stage, style="magenta")
+        nonlocal stage_number
+        stage_number += 1
+        console.print()
+        console.rule(Text(f"SETUP {stage_number:02d}  {stage}", style="bold cyan"), style="magenta", characters="-")
 
     def stopped(stage, error, code=1):
-        Console(stderr=True).print(Text(f"{stage} stopped: {error}", style="red"))
-        show_summary(f"Run stopped: {stage}", "bold red")
+        show_error(errors, stage, error)
+        show_summary(console, summary, f"Run stopped: {stage}", "bold red")
         return code
 
-    console.print(Text(
-        "+-------------+\n"
-        "|  n l z O S  |\n"
-        "+-------------+",
-        style="bold magenta",
-    ))
+    console.print(Panel(Text("System setup for openSUSE Tumbleweed\n"
+                             "Review Zypper output and prompts as each stage runs."),
+                        title=Text("nlzOS", style="bold magenta"),
+                        border_style="magenta", box=box.ASCII, expand=False))
 
     heading("Configuration")
     try:
@@ -378,8 +398,8 @@ def main():
     except (OSError, ValueError, RuntimeError) as error:
         return stopped("Configuration", f"could not load {args.config}: {error}", 2)
 
-    console.print(Text(f"Configuration loaded: {path}"))
-    console.print(Text(f"Script directory: {script_directory}"))
+    message(console, "OK", f"Configuration loaded: {path}", "green")
+    message(console, "PATH", f"Script directory: {script_directory}")
     heading("Repositories")
     summary["Repositories"] = "No changes confirmed"
     try:
@@ -392,13 +412,15 @@ def main():
     heading("Hardware and profiles")
     summary["Hardware"] = "Detection incomplete"
     try:
-        with console.status("Checking hardware…", spinner_style="magenta"):
+        animate = console.is_terminal and not plain and console.encoding.lower().replace("-", "") == "utf8" and os.environ.get("TERM") != "linux"
+        with console.status("Checking hardware...", spinner="line", spinner_style="magenta") if animate else nullcontext():
             hardware = detect_hardware(usb_ids, console, summary)
     except (OSError, ValueError) as error:
         return stopped("Hardware detection", error)
     automatic = [name for name, profile in profiles.items() if profile.get("detection") in hardware]
     active_profiles = list(dict.fromkeys([*defaults, *automatic]))
     summary["Active profiles"] = ", ".join(active_profiles) or "None"
+    message(console, "PROFILES", summary["Active profiles"])
     bundled_script_directory = DEFAULT_CONFIG.parent / "scripts"
     desktop_script = bundled_script_directory / "03_desktop.sh"
     if "desktop" in active_profiles and script_directory == bundled_script_directory and desktop_script.is_file():
@@ -421,21 +443,20 @@ def main():
     heading("Shell scripts")
     summary["Scripts"] = "None completed"
     try:
-        run_scripts(
-            script_directory, active_profiles, console, summary,
-            allow_missing=path == DEFAULT_CONFIG and script_directory == bundled_script_directory,
-        )
+        run_scripts(script_directory, active_profiles, console, summary)
     except (OSError, ValueError) as error:
         return stopped("Script execution", error)
 
     heading("User dotfiles")
+    message(console, "INFO", "Dotfiles output may follow; this stage may be skipped.")
     try:
         summary["User dotfiles"] = apply_user_dotfiles(active_profiles, dotfiles_repo)
+        message(console, "RESULT", summary["User dotfiles"])
     except (OSError, subprocess.CalledProcessError) as error:
         summary["User dotfiles"] = "Failed"
         return stopped("User dotfiles", error)
 
-    show_summary("Installation complete", "bold magenta")
+    show_summary(console, summary, "Installation complete", "bold magenta")
     return 0
 
 

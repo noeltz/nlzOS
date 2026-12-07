@@ -4,11 +4,19 @@ export NLZOS_USER_LOCALE=${LC_ALL:-${LC_MESSAGES:-${LANG:-C}}}
 export LC_ALL=C
 
 status() {
-    printf '\033[35mnlzOS:\033[0m %s\n' "$1"
+    if [[ -t 1 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+        printf '\033[35mnlzOS\033[0m: %s\n' "$1"
+    else
+        printf 'nlzOS: %s\n' "$1"
+    fi
 }
 
 fail() {
-    printf 'nlzOS: Error: %s\n' "$2" >&2
+    if [[ -t 2 && -z ${NO_COLOR:-} && ${TERM:-} != dumb ]]; then
+        printf '\033[31mnlzOS: FAILED\033[0m: %s\n' "$2" >&2
+    else
+        printf 'nlzOS: FAILED: %s\n' "$2" >&2
+    fi
     exit "$1"
 }
 
@@ -34,11 +42,14 @@ installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
 zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 
-status 'Refreshing enabled repositories.'
+status 'Bootstrap and Python setup use separate numbered sections.'
+status 'BOOTSTRAP 01 | Repository refresh'
+status 'Review Zypper output and any signing-key questions below.'
 "$zypper" refresh ||
     fail "$?" 'Repository refresh failed. Review the Zypper output above; the upgrade was not started.'
 
-status 'Starting the distribution upgrade. Review the proposed changes before confirming.'
+status 'BOOTSTRAP 02 | Distribution upgrade'
+status 'Review Zypper output, proposed changes, conflicts, and signing-key questions below.'
 upgrade_status=0
 "$zypper" --no-refresh dup --no-force-resolution || upgrade_status=$?
 case $upgrade_status in
@@ -46,6 +57,7 @@ case $upgrade_status in
     *) fail "$upgrade_status" 'Distribution upgrade did not complete successfully. Review the Zypper output above.' ;;
 esac
 
+status 'BOOTSTRAP 03 | Runtime dependencies'
 runtime_status=0
 missing=()
 for package in python313-base python313-rich chezmoi git curl unzip fontconfig zram-generator xdg-user-dirs; do
@@ -70,6 +82,7 @@ if (( ${#missing[@]} )); then
     done <<< "$official_repos"
 
     status "Installing missing runtime packages: ${missing[*]}"
+    status 'Review Zypper output, proposed changes, conflicts, and signing-key questions below.'
     "$zypper" --no-refresh install "${repo_args[@]}" --name --no-recommends \
         --no-force-resolution -- "${missing[@]}" || runtime_status=$?
     case $runtime_status in
@@ -80,6 +93,7 @@ else
     status 'Runtime packages are already installed.'
 fi
 
+status 'BOOTSTRAP 04 | Reboot check'
 status 'Checking whether a reboot is needed.'
 reboot_status=0
 "$zypper" --quiet needs-rebooting || reboot_status=$?
@@ -97,4 +111,5 @@ fi
 
 [[ -x /usr/bin/python3.13 ]] || fail 1 'The runtime interpreter is missing at /usr/bin/python3.13.'
 export NLZOS_BOOTSTRAP_REBOOT
+status 'Bootstrap complete. Handing off to the separately numbered Python setup.'
 exec /usr/bin/python3.13 -IB "$installer_dir/main.py" "$@"
