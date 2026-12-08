@@ -3,6 +3,8 @@
 nlzOS is a post-installation tool for a minimal openSUSE Tumbleweed system.
 nlzOS prepares the system, reconciles repositories, installs missing profile
 packages, and runs configured shell scripts. The current release is on `main`.
+The desktop defaults target fresh minimal installations; existing systems need
+manual review and migration, not an automatic cleanup or migration.
 
 ## Install
 
@@ -71,11 +73,14 @@ one without recognizable chezmoi source entries and usable targets is skipped.
 The default dotfiles source deploys all public CLI and desktop configuration,
 including Noctalia's left bar and QtEngine template, even on CLI-only runs.
 Package profiles still control which packages the installer installs; deploying
-configuration does not install or activate desktop apps. The installer retains
-`NLZOS_CLI`, `NLZOS_DESKTOP`, and `NLZOS_DESKTOP_SHELL` for older or custom
-dotfiles sources. The current default source ignores those selectors and uses
-`NLZOS_DOTFILES_PROFILE=bootstrap` to exclude private targets. Only use a
+configuration does not install or activate desktop apps. The old `NLZOS_CLI`,
+`NLZOS_DESKTOP`, and `NLZOS_DESKTOP_SHELL` selectors are no longer passed;
+`NLZOS_DOTFILES_PROFILE=bootstrap` excludes private targets. Only use a
 repository you trust: chezmoi templates and scripts can run as your user.
+
+The installer fetches the latest default branch, not a local sibling checkout.
+Installer and dotfiles changes must therefore be released together; changes in
+one local checkout alone do not update what the installer fetches.
 
 The installer runs this stage as the user who invoked `sudo`.
 It skips this step if that user already has a chezmoi source directory or if
@@ -166,7 +171,8 @@ force replacements.
 
 With `desktop` active, a read-only preflight accepts only a missing greetd
 config, the stock Tumbleweed config (`vt = 1`, `agreety --cmd /bin/sh`, user
-`greeter`), or the exact current or previous tuigreet config written by nlzOS.
+`greeter`), or the exact current tuigreet config written by nlzOS. Older
+tuigreet configurations require manual handling.
 It refuses custom or Dux configs, additional settings (including an initial session),
 invalid TOML, symlinks, non-regular files, and the legacy system-level DMS
 dependency at `/etc/systemd/user/niri.service.wants/dms.service`. It does not
@@ -184,15 +190,33 @@ refuses an existing cache that is a symlink, incorrectly owned, or not writable.
 `niri-session` uses the normal user bus, imports the activation environment,
 and manages `niri.service`; no extra `dbus-run-session` wrapper is needed.
 The installer enables greetd for the next graphical boot without starting it.
-On a minimal fresh install without the GNOME Polkit agent, it also attaches the
-packaged KDE agent to Niri for future logins. If `polkit-gnome` is already
-installed, nlzOS retains it and skips enabling the KDE agent; switching agents
-requires a deliberate manual migration. It does not change the current session.
+On a minimal fresh install it also attaches the packaged KDE Polkit agent to
+Niri for future logins. An installed conflicting `polkit-gnome` agent is
+rejected rather than removed or retained as the chosen agent. This is not an
+exhaustive check for every possible conflicting daemon. The installer does not
+change the current session.
 
 Custom greeter setups require manual migration. Keep a working recovery TTY
 and back up `/etc/greetd/config.toml` before editing it. Reboot manually rather
 than restarting greetd within Niri. If login fails, restore the backup from
 the recovery TTY and reboot.
+
+The desktop setup configures greetd's PAM stack for GNOME Keyring unlocking
+by default, preserving the stock authentication controls and packaged common
+PAM handling. It refuses unexpected local PAM configurations rather than
+overwriting them. The root-owned backup `/var/lib/nlzos/pam-greetd.original`
+contains `local` or `vendor` on its first line, followed by the recognized
+original PAM configuration. It is published before the local override is written.
+From a recovery TTY, check that first line. For `local`, restore the original
+as root with `tail -n +2 /var/lib/nlzos/pam-greetd.original > /etc/pam.d/greetd`
+and `chmod 644 /etc/pam.d/greetd`. For `vendor`, remove the installer-created
+`/etc/pam.d/greetd` override instead. An originless or conflicting backup needs
+manual review and is never overwritten. This does not undo package
+scriptlets or other earlier installation work, and greetd is not restarted.
+
+Unlocking requires a password login and matching login and keyring passwords;
+passwordless login does not guarantee unlocking. The installer does not create
+or reset keyrings, migrate wallets, or add lock-on-screen-lock policy.
 
 The bootstrap **Super+T** binding launches Alacritty. The desktop profile includes
 DejaVu fonts so a minimal installation has a system monospace font. nlzOS
@@ -219,8 +243,23 @@ name to `default_profiles` in a custom config to activate it.
 
 ## Desktop apps and CLI
 
-The default desktop also includes Brave Origin, Firefox, Ark, Gwenview, KWrite,
-and Okular. Browser associations are left unchanged.
+The default desktop includes Brave Origin and Firefox; Dolphin, Ark, Gwenview,
+KWrite, Okular, PDF Arranger, Filelight, Partition Manager, KFind, and Plasma
+System Monitor; Haruna, mpv, Audacious, yt-dlp, MediaInfo, and pavucontrol-qt;
+KDE Connect, Print Manager, Skanpage, and firewall-config. The dotfiles prefer
+Brave Origin for web links and Haruna for video, retaining Firefox and mpv as
+alternatives. KWrite and Okular remain the text and PDF defaults.
+KDE Connect pairing and plugins are manual. Its package can enable its firewall
+service in the default and home zones and persist runtime firewall settings;
+nlzOS adds no other rules or zone reassignment. Printing and scanning use
+package service defaults and require device configuration.
+
+QtEngine and the Noctalia palette remain selected. qt6ct, Kvantum, Papirus,
+and nwg-look are installed as inactive alternatives, not applied automatically.
+The desktop includes PipeWire, WirePlumber, PulseAudio compatibility and
+available multimedia codecs. No extra codec repository or vendor migration is
+added; existing enabled sources still participate in Zypper resolution, and
+codec coverage is not guaranteed.
 KWrite's editor color scheme is separate from its window theme and can be
 selected in KWrite. The installer does not synchronize application or greeter
 appearance with Noctalia.
@@ -232,6 +271,22 @@ Run `nlzos-zsh-setup` to build the optional Sheldon bundle.
 
 If chezmoi is skipped, no dotfiles defaults are applied. Standard user-folder
 initialization still runs independently.
+
+### User applications
+
+The desktop profile installs Flatpak. The `[flatpak]` app list defaults to
+`com.github.tchx84.Flatseal`; an empty or absent list requests no apps. The
+user-applications stage uses the invoking non-root sudo user's official
+user-scoped Flathub remote and installs missing requested apps interactively.
+It does not provision system remotes or apps, grant permissions, or launch apps.
+It skips when desktop, requested apps, or a valid non-root sudo user are
+missing. Remote or installation failures warn in the final summary and allow
+dotfiles to continue; malformed configuration and mandatory-stage failures
+remain fatal. Confirmed earlier work is not rolled back.
+
+Login and keyring unlock, screen casting, hardware shortcuts, KDE Connect
+pairing and firewall behavior, and Flatpak installation require end-to-end
+validation on a suitable system; they are not established by static checks.
 
 ## Automatic profiles
 

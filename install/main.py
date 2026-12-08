@@ -4,6 +4,7 @@ import argparse
 from contextlib import nullcontext
 import os
 from pathlib import Path
+import pwd
 import re
 import subprocess
 import sys
@@ -142,7 +143,18 @@ def load_config(path):
     if not isinstance(dotfiles_repo, str):
         raise ValueError("dotfiles_repo must be a string")
 
-    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip()
+    flatpak = config.get("flatpak", {})
+    if not isinstance(flatpak, dict) or flatpak.keys() - {"apps"}:
+        raise ValueError("flatpak must be a table containing only apps")
+    apps = flatpak.get("apps", [])
+    if not isinstance(apps, list) or any(
+        not isinstance(app, str) or len(app) > 255 or not re.fullmatch(
+            r"[A-Za-z_][A-Za-z0-9_-]*(?:\.[A-Za-z_][A-Za-z0-9_-]*){2,}", app
+        ) for app in apps
+    ):
+        raise ValueError("flatpak apps must be a list of plain application IDs")
+
+    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip(), list(dict.fromkeys(apps))
 
 
 def detect_hardware(usb_ids, console, summary):
@@ -349,6 +361,66 @@ def run_scripts(directory, active_profiles, console, summary):
         summary["Scripts"] = f"Completed {len(completed)}/{len(scripts)}: {', '.join(completed)}"
 
 
+def install_user_apps(active_profiles, apps, console, summary):
+    if "desktop" not in active_profiles:
+        summary["User applications"] = "Skipped: desktop not selected"
+        return False
+    if not apps:
+        summary["User applications"] = "Skipped: no applications requested"
+        return False
+    user, uid = os.environ.get("SUDO_USER", ""), os.environ.get("SUDO_UID", "")
+    try:
+        account = pwd.getpwnam(user)
+        if not uid.isdecimal() or int(uid) == 0 or account.pw_uid != int(uid) or not account.pw_dir.startswith("/"):
+            raise KeyError(user)
+    except KeyError:
+        summary["User applications"] = "Skipped: no valid non-root sudo caller"
+        return False
+    except OSError as error:
+        summary["User applications"] = f"Warning: could not look up sudo caller: {error}"
+        message(console, "WARNING", summary["User applications"], "yellow")
+        return True
+
+    command = ["/usr/bin/sudo", "-H", "-u", account.pw_name, "--", "/usr/bin/env", "-i",
+               f"HOME={account.pw_dir}", f"USER={account.pw_name}", f"LOGNAME={account.pw_name}",
+               "PATH=/usr/bin:/bin", f"TERM={os.environ.get('TERM', 'dumb')}", "/usr/bin/flatpak"]
+    confirmed = []
+    summary["User applications"] = "No changes confirmed"
+    try:
+        remotes = subprocess.run([*command, "remotes", "--user", "--show-disabled", "--columns=name,url,options"],
+                                 check=True, capture_output=True, text=True)
+        flathub = [line.split("\t") for line in remotes.stdout.splitlines() if line.split("\t", 1)[0] == "flathub"]
+        if flathub:
+            if len(flathub) != 1 or len(flathub[0]) not in (2, 3):
+                raise ValueError("cannot interpret the existing flathub remote")
+            url = flathub[0][1]
+            options = flathub[0][2] if len(flathub[0]) == 3 else ""
+            if url.rstrip("/") != "https://dl.flathub.org/repo" or {"disabled", "no-gpg-verify"}.intersection(item.strip() for item in options.split(",")):
+                raise ValueError("existing user flathub remote has an unexpected URL or is disabled or untrusted")
+        else:
+            message(console, "FLATPAK", "Adding the official user Flathub remote; output follows.")
+            subprocess.run([*command, "remote-add", "--user", "flathub", "https://dl.flathub.org/repo/flathub.flatpakrepo"], check=True)
+            confirmed.append("Added user flathub remote")
+            summary["User applications"] = "\n".join(confirmed)
+
+        installed = subprocess.run([*command, "list", "--user", "--app", "--columns=application"],
+                                   check=True, capture_output=True, text=True)
+        existing = set(installed.stdout.splitlines())
+        for app in apps:
+            if app in existing:
+                confirmed.append(f"Already installed: {app} (origin unchanged)")
+            else:
+                message(console, "FLATPAK", f"Installing {app}; review the output and prompts below.")
+                subprocess.run([*command, "install", "--user", "--app", "flathub", app], check=True)
+                confirmed.append(f"Installed: {app}")
+            summary["User applications"] = "\n".join(confirmed)
+        return False
+    except (OSError, ValueError, subprocess.CalledProcessError) as error:
+        summary["User applications"] = "\n".join([*confirmed, f"Warning: {error}"])
+        message(console, "WARNING", summary["User applications"], "yellow")
+        return True
+
+
 def apply_user_dotfiles(active_profiles, dotfiles_repo):
     if not dotfiles_repo:
         return "Skipped: no dotfiles repository configured"
@@ -359,7 +431,7 @@ def apply_user_dotfiles(active_profiles, dotfiles_repo):
         return "Skipped: neither cli nor desktop selected"
     with Path(__file__).with_name("dotfiles.sh").open() as script:
         result = subprocess.run([
-            "/usr/bin/sudo", "-H", "-u", user, "--", "/bin/bash", "-s", "--", dotfiles_repo, *active_profiles,
+            "/usr/bin/sudo", "-H", "-u", user, "--", "/bin/bash", "-s", "--", dotfiles_repo,
         ], stdin=script, check=True, stdout=subprocess.PIPE, text=True)
     return result.stdout.strip()
 
@@ -371,7 +443,7 @@ def main():
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
-    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts", "User dotfiles"), "Not reached")
+    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts", "User applications", "User dotfiles"), "Not reached")
     summary["Reboot"] = os.environ.get("NLZOS_BOOTSTRAP_REBOOT", "Not checked by bootstrap")
 
     stage_number = 0
@@ -394,7 +466,7 @@ def main():
     heading("Configuration")
     try:
         path = args.config.resolve()
-        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo = load_config(path)
+        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(path)
     except (OSError, ValueError, RuntimeError) as error:
         return stopped("Configuration", f"could not load {args.config}: {error}", 2)
 
@@ -447,6 +519,10 @@ def main():
     except (OSError, ValueError) as error:
         return stopped("Script execution", error)
 
+    heading("User applications")
+    flatpak_warning = install_user_apps(active_profiles, apps, console, summary)
+    message(console, "RESULT", summary["User applications"])
+
     heading("User dotfiles")
     message(console, "INFO", "Dotfiles output may follow; this stage may be skipped.")
     try:
@@ -456,7 +532,7 @@ def main():
         summary["User dotfiles"] = "Failed"
         return stopped("User dotfiles", error)
 
-    show_summary(console, summary, "Installation complete", "bold magenta")
+    show_summary(console, summary, "Installation complete with warnings" if flatpak_warning else "Installation complete", "bold yellow" if flatpak_warning else "bold magenta")
     return 0
 
 

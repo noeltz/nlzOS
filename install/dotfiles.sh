@@ -1,9 +1,6 @@
 #!/bin/bash
 set -euo pipefail
-unset NLZOS_DESKTOP_SHELL
-
-repo=${1:?Provide a dotfiles repository URL followed by the installer profiles}
-shift
+repo=${1:?Provide a dotfiles repository URL}
 
 cd -- "$HOME"
 source_dir=$(chezmoi source-path)
@@ -12,13 +9,7 @@ if [[ -d $source_dir ]]; then
     exit 0
 fi
 
-export NLZOS_DOTFILES_PROFILE=bootstrap NLZOS_CLI=0 NLZOS_DESKTOP=0
-for profile; do
-    case $profile in
-        cli) NLZOS_CLI=1 ;;
-        desktop) NLZOS_DESKTOP=1; export NLZOS_DESKTOP_SHELL=noctalia ;;
-    esac
-done
+export NLZOS_DOTFILES_PROFILE=bootstrap
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT

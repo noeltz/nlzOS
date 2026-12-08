@@ -2,6 +2,9 @@ script_directory = "scripts"
 dotfiles_repo = "https://github.com/noeltz/dotfiles.git"
 default_profiles = ["base", "desktop", "cli"]
 
+[flatpak]
+apps = ["com.github.tchx84.Flatseal"]
+
 [[repositories]]
 alias = "nlzOS-packages"
 url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/openSUSE_Tumbleweed"
@@ -26,6 +29,15 @@ packages = [
     "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xwayland-satellite",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
+    "kio-extras", "kio-fuse", "ffmpegthumbs", "kdegraphics-thumbnailers", "filelight",
+    "partitionmanager", "kfind", "plasma6-systemmonitor", "usbmuxd", "avahi", "qt6-imageformats",
+    "pdfarranger", "haruna", "yt-dlp", "mediainfo", "pavucontrol-qt",
+    "kdeconnect-kde", "plasma6-print-manager", "skanpage",
+    "qt6ct", "kvantum-manager", "papirus-icon-theme", "nwg-look",
+    "flatpak", "firewall-config", "xdg-desktop-portal-gnome", "xdg-desktop-portal-kde6",
+    "gnome-keyring", "gnome-keyring-pam", "pipewire", "pipewire-pulseaudio", "pipewire-alsa",
+    "wireplumber", "alsa-ucm-conf", "ffmpeg-8", "gstreamer-plugins-base", "gstreamer-plugins-good",
+    "gstreamer-plugins-bad", "gstreamer-plugins-ugly", "gstreamer-plugins-libav",
 ]
 
 [profiles.cli]
