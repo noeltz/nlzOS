@@ -108,18 +108,20 @@ For QEMU/KVM guests, enable 3D acceleration for the VM's Virtio video
 device (and OpenGL on the display backend if required). Without it, Niri may
 start without a usable output and leave the console black.
 
-The summary reports confirmed work only; bootstrap failures are reported by
-Bash before Rich is available. The reboot row reflects Zypper's checks, not
-changes made by arbitrary shell scripts.
+The summary reports confirmed work only; the bootstrap runs inside Rich and
+uses the same failure panel as setup. The reboot row reflects Zypper's checks,
+not changes made by arbitrary shell scripts.
 
 ### Bootstrap packages
 
-The bootstrap uses the machine's enabled repositories and existing signature
-settings. It does not import arbitrary keys automatically or force conflict
-resolution. All missing bootstrap packages, including Python, Rich, and
-dotfiles/module dependencies, are installed only from enabled, GPG-checked
-repositories at the standard Tumbleweed OSS and Update URLs on
-`download.opensuse.org`. Custom repository URLs are not recognized for this step.
+A short Bash prelude installs Python and Rich when they are missing, then hands
+off to the Rich installer. The prelude uses the machine's enabled repositories
+and existing signature settings. The Python bootstrap then installs the
+remaining runtime and dotfiles/module dependencies. Nothing imports arbitrary
+keys automatically or forces conflict resolution. All missing bootstrap
+packages are installed only from enabled, GPG-checked repositories at the
+standard Tumbleweed OSS and Update URLs on `download.opensuse.org`. Custom
+repository URLs are not recognized for this step.
 
 ## Additional repositories
 

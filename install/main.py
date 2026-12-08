@@ -34,6 +34,11 @@ REPOSITORY_FLAGS = {
     "priority": "--priority",
 }
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
+RUNTIME_PACKAGES = ("python313-base", "python313-rich", "chezmoi", "git", "curl",
+                    "unzip", "fontconfig", "zram-generator", "xdg-user-dirs")
+OFFICIAL_REPOSITORY = re.compile(
+    r"https?://download\.opensuse\.org/(?:tumbleweed/repo/oss|update/tumbleweed)/?"
+)
 
 
 def message(console, label, detail, style="cyan"):
@@ -58,6 +63,15 @@ def show_summary(console, summary, title, style):
 def show_error(console, stage, error):
     console.print(Panel(Text(str(error)), title=Text(f"FAILED: {stage}", style="bold red"),
                         border_style="red", box=box.ASCII, expand=False))
+
+
+def zypper_repositories():
+    listing = subprocess.run([ZYPPER, "--xmlout", "--no-refresh", "repos", "--uri"],
+                             stdout=subprocess.PIPE, check=True)
+    repo_list = ElementTree.fromstring(listing.stdout).find("repo-list")
+    if repo_list is None:
+        raise ValueError("Zypper did not return a repository list")
+    return repo_list.findall("repo")
 
 
 def string_list(value):
@@ -228,14 +242,7 @@ def reconcile_repositories(repositories, console, summary):
         summary["Repositories"] = "None configured"
         return
 
-    listing = subprocess.run(
-        [ZYPPER, "--xmlout", "--no-refresh", "repos", "--uri"],
-        stdout=subprocess.PIPE, check=True,
-    )
-    repo_list = ElementTree.fromstring(listing.stdout).find("repo-list")
-    if repo_list is None:
-        raise ValueError("Zypper did not return a repository list")
-    current = {repo.attrib["alias"]: repo for repo in repo_list.findall("repo")}
+    current = {repo.attrib["alias"]: repo for repo in zypper_repositories()}
 
     # Check every existing alias before making any changes.
     for desired in repositories:
@@ -296,6 +303,15 @@ def reconcile_repositories(repositories, console, summary):
         summary["Repositories"] = "Already correct"
 
 
+def official_repositories():
+    return [
+        repo.attrib["alias"]
+        for repo in zypper_repositories()
+        if repo.get("enabled") == "1"
+        and any(OFFICIAL_REPOSITORY.fullmatch(item.text or "") for item in repo.findall("url"))
+    ]
+
+
 def missing_packages(packages):
     result = subprocess.run(
         ["/usr/bin/rpm", "-qa", "--queryformat", "%{NAME}\n"],
@@ -305,6 +321,62 @@ def missing_packages(packages):
         raise ValueError(f"Could not read the installed RPM package list: {result.stderr.strip() or 'empty result'}")
     installed = set(result.stdout.splitlines())
     return [package for package in packages if package not in installed]
+
+
+def refresh_repositories(console, summary):
+    console.print(Text("Refreshing enabled repositories."))
+    handoff(console)
+    subprocess.run([ZYPPER, "refresh"], check=True)
+    summary["Repository refresh"] = "Refreshed"
+    message(console, "OK", "Repositories refreshed.", "green")
+
+
+def upgrade_system(console, summary):
+    console.print(Text("Starting the distribution upgrade."))
+    handoff(console)
+    result = subprocess.run([ZYPPER, "--no-refresh", "dup", "--no-force-resolution"])
+    if result.returncode not in (0, 102):
+        raise ValueError(f"Zypper exited with status {result.returncode}; review the output above")
+    summary["Distribution upgrade"] = "Completed"
+    message(console, "OK", "Distribution upgrade completed.", "green")
+    return result.returncode == 102
+
+
+def install_runtime(console, summary):
+    packages = missing_packages(RUNTIME_PACKAGES)
+    if not packages:
+        summary["Runtime packages"] = "Already installed"
+        message(console, "OK", "Runtime packages are already installed.", "green")
+        return False
+
+    repositories = official_repositories()
+    if not repositories:
+        raise ValueError("Enable an official Tumbleweed OSS or Update repository with GPG checking and rerun nlzOS")
+    options = [item for alias in repositories for item in ("--repo", alias)]
+    console.print(Text(f"Installing missing runtime packages: {', '.join(packages)}"))
+    handoff(console)
+    result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
+                             "--no-recommends", "--no-force-resolution", "--", *packages])
+    if result.returncode not in (0, 102):
+        raise ValueError(f"Zypper exited with status {result.returncode}; review the output above")
+    remaining = missing_packages(RUNTIME_PACKAGES)
+    if remaining:
+        raise ValueError(f"Runtime packages are still missing: {', '.join(remaining)}")
+    summary["Runtime packages"] = f"Installed: {', '.join(packages)}"
+    message(console, "OK", f"Installed runtime packages: {', '.join(packages)}", "green")
+    return result.returncode == 102
+
+
+def check_reboot(console, summary, needed):
+    result = subprocess.run([ZYPPER, "--quiet", "needs-rebooting"])
+    if result.returncode not in (0, 102):
+        raise ValueError(f"Zypper could not check reboot status (exit {result.returncode})")
+    if needed or result.returncode == 102:
+        summary["Reboot"] = "Recommended; reboot manually when ready"
+        message(console, "WARNING", summary["Reboot"], "yellow")
+    else:
+        summary["Reboot"] = "Not required"
+        message(console, "OK", "No reboot required.", "green")
 
 
 def install_profiles(profiles, active_profiles, console, summary):
@@ -337,7 +409,7 @@ def install_profiles(profiles, active_profiles, console, summary):
     reboot = subprocess.run([ZYPPER, "--quiet", "needs-rebooting"])
     if result.returncode == 102 or reboot.returncode == 102:
         summary["Reboot"] = "Recommended; reboot manually when ready"
-        console.print("Zypper recommends a reboot. Reboot manually when ready.")
+        message(console, "WARNING", summary["Reboot"], "yellow")
     if reboot.returncode not in (0, 102):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
@@ -443,15 +515,18 @@ def main():
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
-    summary = dict.fromkeys(("Repositories", "Hardware", "Active profiles", "Profile packages", "Scripts", "User applications", "User dotfiles"), "Not reached")
-    summary["Reboot"] = os.environ.get("NLZOS_BOOTSTRAP_REBOOT", "Not checked by bootstrap")
+    summary = dict.fromkeys((
+        "Repository refresh", "Distribution upgrade", "Runtime packages", "Reboot",
+        "Repositories", "Hardware", "Active profiles", "Profile packages",
+        "Scripts", "User applications", "User dotfiles",
+    ), "Not reached")
 
     stage_number = 0
     def heading(stage):
         nonlocal stage_number
         stage_number += 1
         console.print()
-        console.rule(Text(f"SETUP {stage_number:02d}  {stage}", style="bold cyan"), style="magenta", characters="-")
+        console.rule(Text(f"SETUP {stage_number:02d} | {stage}", style="bold cyan"), style="magenta", characters="-")
 
     def stopped(stage, error, code=1):
         show_error(errors, stage, error)
@@ -459,9 +534,38 @@ def main():
         return code
 
     console.print(Panel(Text("System setup for openSUSE Tumbleweed\n"
+                             "Bootstrap, packages, and user configuration in one run.\n"
                              "Review Zypper output and prompts as each stage runs."),
                         title=Text("nlzOS", style="bold magenta"),
                         border_style="magenta", box=box.ASCII, expand=False))
+
+    heading("Repository refresh")
+    try:
+        refresh_repositories(console, summary)
+    except subprocess.CalledProcessError as error:
+        return stopped("Repository refresh", f"Zypper exited with status {error.returncode}. Review its output.")
+    except (OSError, ValueError) as error:
+        return stopped("Repository refresh", error)
+
+    heading("Distribution upgrade")
+    try:
+        reboot_needed = upgrade_system(console, summary)
+    except (OSError, ValueError) as error:
+        return stopped("Distribution upgrade", error)
+
+    heading("Runtime packages")
+    try:
+        reboot_needed = install_runtime(console, summary) or reboot_needed
+    except subprocess.CalledProcessError as error:
+        return stopped("Runtime packages", f"Zypper exited with status {error.returncode}. Review its output.")
+    except (OSError, ValueError, ElementTree.ParseError) as error:
+        return stopped("Runtime packages", error)
+
+    heading("Reboot check")
+    try:
+        check_reboot(console, summary, reboot_needed)
+    except (OSError, ValueError) as error:
+        return stopped("Reboot check", error)
 
     heading("Configuration")
     try:

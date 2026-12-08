@@ -42,29 +42,13 @@ installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
 zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 
-status 'Bootstrap and Python setup use separate numbered sections.'
-status 'BOOTSTRAP 01 | Repository refresh'
-status 'Review Zypper output and any signing-key questions below.'
-"$zypper" refresh ||
-    fail "$?" 'Repository refresh failed. Review the Zypper output above; the upgrade was not started.'
+# Rich renders every installer stage; this guard only installs its runtime.
+runtime=()
+/usr/bin/rpm -q --quiet python313-base || runtime+=(python313-base)
+/usr/bin/python3.13 -c 'import rich' 2>/dev/null || runtime+=(python313-rich)
 
-status 'BOOTSTRAP 02 | Distribution upgrade'
-status 'Review Zypper output, proposed changes, conflicts, and signing-key questions below.'
-upgrade_status=0
-"$zypper" --no-refresh dup --no-force-resolution || upgrade_status=$?
-case $upgrade_status in
-    0|102) ;;
-    *) fail "$upgrade_status" 'Distribution upgrade did not complete successfully. Review the Zypper output above.' ;;
-esac
-
-status 'BOOTSTRAP 03 | Runtime dependencies'
-runtime_status=0
-missing=()
-for package in python313-base python313-rich chezmoi git curl unzip fontconfig zram-generator xdg-user-dirs; do
-    /usr/bin/rpm -q --quiet "$package" || missing+=("$package")
-done
-
-if (( ${#missing[@]} )); then
+if (( ${#runtime[@]} )); then
+    status "Preparing the installer runtime: ${runtime[*]}"
     repository_table=$("$zypper" --terse --no-refresh repos --uri) ||
         fail "$?" 'Could not list repositories for runtime installation.'
     # Use Zypper's repository numbers; aliases vary across installations.
@@ -81,35 +65,24 @@ if (( ${#missing[@]} )); then
         repo_args+=(--repo "$number")
     done <<< "$official_repos"
 
-    status "Installing missing runtime packages: ${missing[*]}"
-    status 'Review Zypper output, proposed changes, conflicts, and signing-key questions below.'
-    "$zypper" --no-refresh install "${repo_args[@]}" --name --no-recommends \
-        --no-force-resolution -- "${missing[@]}" || runtime_status=$?
+    runtime_status=0
+    "$zypper" --quiet --no-refresh install "${repo_args[@]}" --name --no-recommends \
+        --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
+    if (( runtime_status != 0 )); then
+        status 'Repository metadata is stale; refreshing before the runtime install.'
+        "$zypper" refresh ||
+            fail "$?" 'Repository refresh failed while preparing the installer runtime.'
+        runtime_status=0
+        "$zypper" --quiet --no-refresh install "${repo_args[@]}" --name --no-recommends \
+            --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
+    fi
     case $runtime_status in
         0|102) ;;
-        *) fail "$runtime_status" 'Runtime installation failed. Check the official repositories and review the Zypper output above.' ;;
+        *) fail "$runtime_status" 'Could not install the Python and Rich runtime. Review the Zypper output above.' ;;
     esac
-else
-    status 'Runtime packages are already installed.'
-fi
-
-status 'BOOTSTRAP 04 | Reboot check'
-status 'Checking whether a reboot is needed.'
-reboot_status=0
-"$zypper" --quiet needs-rebooting || reboot_status=$?
-case $reboot_status in
-    0|102) ;;
-    *) fail "$reboot_status" 'Zypper could not check reboot status.' ;;
-esac
-NLZOS_BOOTSTRAP_REBOOT='Not flagged by Zypper'
-if (( upgrade_status == 102 || runtime_status == 102 || reboot_status == 102 )); then
-    NLZOS_BOOTSTRAP_REBOOT='Recommended; reboot manually when ready'
-    status 'Zypper recommends a reboot. Reboot manually when ready.'
-else
-    status 'Zypper did not flag a reboot.'
 fi
 
 [[ -x /usr/bin/python3.13 ]] || fail 1 'The runtime interpreter is missing at /usr/bin/python3.13.'
-export NLZOS_BOOTSTRAP_REBOOT
-status 'Bootstrap complete. Handing off to the separately numbered Python setup.'
+/usr/bin/python3.13 -c 'import rich' 2>/dev/null ||
+    fail 1 'The Rich runtime is not importable by /usr/bin/python3.13.'
 exec /usr/bin/python3.13 -IB "$installer_dir/main.py" "$@"
