@@ -31,9 +31,10 @@ packages. Verify unfamiliar signing-key fingerprints independently.
 ### System tuning
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`03_desktop.sh`, and `04_xdg_user_dirs.sh`. The last module
-initializes standard user folders for the non-root sudo caller before chezmoi,
-even if chezmoi is already connected. It leaves existing mappings alone.
+`03_desktop.sh`, `04_xdg_user_dirs.sh`, and `05_opencode.sh`.
+`04_xdg_user_dirs.sh` initializes standard user folders for the non-root sudo
+caller before chezmoi, even if chezmoi is already connected. It leaves
+existing mappings alone.
 For a custom config directory, pass it explicitly as
 `sudo NLZOS_XDG_CONFIG_HOME="$XDG_CONFIG_HOME" ./install/install.sh` (absolute paths
 only), since sudo can strip it from the caller's environment.
@@ -318,6 +319,11 @@ in filename order with Bash. Subdirectories are ignored. Scripts run as root
 with the installer's working directory unchanged; use only trusted scripts.
 `INSTALLER_ACTIVE_PROFILES` contains the selected names separated by spaces
 (for example, `base kvm`). Profile names cannot contain whitespace.
+
+The bundled `05_opencode.sh` installs the OpenCode CLI for the non-root sudo
+caller when the `cli` profile is active. It skips the download when the
+installed version is current, runs the official installer without modifying
+shell configuration, and links the binary into `~/.local/bin`.
 
 Scripts run on every execution and must handle repeat runs themselves. A
 nonzero exit stops the installer before the next script. The configured
