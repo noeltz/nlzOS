@@ -37,7 +37,7 @@ fi
 installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
     fail 1 'Could not locate the installer directory.'
 [[ -r $installer_dir/main.py ]] ||
-    fail 1 'The Python entry point is missing. Use the archive one-liner in the V2 README or run from a checkout.'
+    fail 1 'The Python entry point is missing. Use the one-liner in the README or run from a checkout.'
 
 zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
