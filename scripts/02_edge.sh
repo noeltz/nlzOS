@@ -31,6 +31,7 @@ write_config /etc/opt/edge/policies/managed/nlzos.json <<'EOF'
   "Microsoft365CopilotChatIconEnabled": false,
   "EdgeShoppingAssistantEnabled": false,
   "ShowRecommendationsEnabled": false,
+  "NewTabPageAllowedBackgroundTypes": 3,
   "NewTabPageContentEnabled": false,
   "NewTabPageQuickLinksEnabled": false,
   "NewTabPageBingChatEnabled": false,
