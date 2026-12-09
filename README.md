@@ -164,10 +164,11 @@ fingerprint packages are selected by default.
 ### Repositories
 
 The bundled configuration adds the `nlzOS-packages` community OBS
-repository for `adw-gtk3-theme` and `qtengine`, and the official Brave
-release repository for `brave-origin`, alongside Firefox. Official
-repositories have preference at the standard Zypper priority of 99;
-`nlzOS-packages` uses 120.
+repository for `adw-gtk3-theme` and `qtengine`, the official Brave
+release repository for `brave-origin`, and the official Microsoft Edge
+release repository for `microsoft-edge-stable`, alongside Firefox.
+Official repositories have preference at the standard Zypper priority
+of 99; `nlzOS-packages` uses 120.
 Review signing-key prompts before trusting a key. Existing third-party
 repositories and packages are not removed automatically.
 
@@ -370,13 +371,13 @@ lock-on-screen-lock policy.
 
 ### Applications
 
-The default desktop includes Brave Origin and Firefox; Dolphin, Ark,
-Gwenview, KWrite, Okular, PDF Arranger, Filelight, Partition Manager,
-KFind, and Plasma System Monitor; Haruna, mpv, Audacious, yt-dlp, MediaInfo,
-and pavucontrol-qt; KDE Connect, Print Manager, Skanpage, and
-firewall-config. The dotfiles prefer Brave Origin for web links and Haruna
-for video, retaining Firefox and mpv as alternatives. KWrite and Okular
-remain the text and PDF defaults.
+The default desktop includes Brave Origin, Microsoft Edge, and Firefox;
+Dolphin, Ark, Gwenview, KWrite, Okular, PDF Arranger, Filelight,
+Partition Manager, KFind, and Plasma System Monitor; Haruna, mpv,
+Audacious, yt-dlp, MediaInfo, and pavucontrol-qt; KDE Connect, Print
+Manager, Skanpage, and firewall-config. The dotfiles prefer Brave Origin
+for web links and Haruna for video, retaining Firefox and mpv as
+alternatives. KWrite and Okular remain the text and PDF defaults.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall
