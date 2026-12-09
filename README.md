@@ -383,9 +383,10 @@ alternatives. KWrite and Okular remain the text and PDF defaults.
 `02_edge.sh` writes a managed Edge policy to
 `/etc/opt/edge/policies/managed/nlzos.json` when Edge is installed. It
 hides the sidebar, Copilot toolbar entry, shopping and recommendation
-surfaces, new-tab content and background, and diagnostic reporting while
-keeping Workspaces, Microsoft account sign-in, and Widevine. Managed
-policies are mandatory and appear locked in Edge settings.
+surfaces, Spotlight tips, new-tab content and background, and diagnostic
+reporting while keeping Workspaces, Microsoft account sign-in, and
+Widevine. Managed policies are mandatory and appear locked in Edge
+settings.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall

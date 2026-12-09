@@ -35,6 +35,7 @@ write_config /etc/opt/edge/policies/managed/nlzos.json <<'EOF'
   "NewTabPageContentEnabled": false,
   "NewTabPageQuickLinksEnabled": false,
   "NewTabPageBingChatEnabled": false,
+  "SpotlightExperiencesAndRecommendationsEnabled": false,
   "PersonalizationReportingEnabled": false,
   "DiagnosticData": 0,
   "UserFeedbackAllowed": false,
