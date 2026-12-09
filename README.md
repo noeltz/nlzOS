@@ -195,7 +195,8 @@ initial `zypper dup` on later runs.
 ### Shell scripts
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`03_desktop.sh`, `04_xdg_user_dirs.sh`, and `05_opencode.sh`.
+`02_edge.sh`, `03_desktop.sh`, `04_xdg_user_dirs.sh`, and
+`05_opencode.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -378,6 +379,13 @@ Audacious, yt-dlp, MediaInfo, and pavucontrol-qt; KDE Connect, Print
 Manager, Skanpage, and firewall-config. The dotfiles prefer Brave Origin
 for web links and Haruna for video, retaining Firefox and mpv as
 alternatives. KWrite and Okular remain the text and PDF defaults.
+
+`02_edge.sh` writes a managed Edge policy to
+`/etc/opt/edge/policies/managed/nlzos.json` when Edge is installed. It
+hides the sidebar, Copilot toolbar entry, shopping and recommendation
+surfaces, new-tab content, and diagnostic reporting while keeping
+Workspaces, Microsoft account sign-in, and Widevine. Managed policies are
+mandatory and appear locked in Edge settings.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall
