@@ -43,9 +43,12 @@ zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 
 # Rich renders every installer stage; this guard only installs its runtime.
+# python3-base and python3-rich are capabilities, so Zypper picks the
+# distribution's default Python flavor instead of a pinned version.
+python3=/usr/bin/python3
 runtime=()
-/usr/bin/rpm -q --quiet python313-base || runtime+=(python313-base)
-/usr/bin/python3.13 -c 'import rich' 2>/dev/null || runtime+=(python313-rich)
+"$python3" -c 'import tomllib' 2>/dev/null || runtime+=(python3-base)
+"$python3" -c 'import rich' 2>/dev/null || runtime+=(python3-rich)
 
 if (( ${#runtime[@]} )); then
     status "Preparing the installer runtime: ${runtime[*]}"
@@ -66,14 +69,14 @@ if (( ${#runtime[@]} )); then
     done <<< "$official_repos"
 
     runtime_status=0
-    "$zypper" --quiet --no-refresh install "${repo_args[@]}" --name --no-recommends \
+    "$zypper" --quiet --no-refresh install "${repo_args[@]}" --no-recommends \
         --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
     if (( runtime_status != 0 )); then
         status 'Repository metadata is stale; refreshing before the runtime install.'
         "$zypper" refresh ||
             fail "$?" 'Repository refresh failed while preparing the installer runtime.'
         runtime_status=0
-        "$zypper" --quiet --no-refresh install "${repo_args[@]}" --name --no-recommends \
+        "$zypper" --quiet --no-refresh install "${repo_args[@]}" --no-recommends \
             --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
     fi
     case $runtime_status in
@@ -82,7 +85,9 @@ if (( ${#runtime[@]} )); then
     esac
 fi
 
-[[ -x /usr/bin/python3.13 ]] || fail 1 'The runtime interpreter is missing at /usr/bin/python3.13.'
-/usr/bin/python3.13 -c 'import rich' 2>/dev/null ||
-    fail 1 'The Rich runtime is not importable by /usr/bin/python3.13.'
-exec /usr/bin/python3.13 -IB "$installer_dir/main.py" "$@"
+[[ -x $python3 ]] || fail 1 'The Python runtime is missing at /usr/bin/python3.'
+"$python3" -c 'import tomllib' 2>/dev/null ||
+    fail 1 'nlzOS requires Python 3.11 or newer at /usr/bin/python3.'
+"$python3" -c 'import rich' 2>/dev/null ||
+    fail 1 'The Rich runtime is not importable by /usr/bin/python3.'
+exec "$python3" -IB "$installer_dir/main.py" "$@"

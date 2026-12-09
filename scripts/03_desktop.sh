@@ -17,7 +17,7 @@ check_greeter_config() {
         fail "Legacy DMS dependency at $dms_link. Review it before rerunning."
     fi
 
-    /usr/bin/python3.13 -IB - /etc/greetd/config.toml "$1" <<'PY'
+    /usr/bin/python3 -IB - /etc/greetd/config.toml "$1" <<'PY'
 import os
 import shutil
 import stat
@@ -80,7 +80,7 @@ PY
 }
 
 check_greetd_pam() {
-    /usr/bin/python3.13 -IB - "$1" /etc/pam.d /usr/lib/pam.d /var/lib/nlzos <<'PY'
+    /usr/bin/python3 -IB - "$1" /etc/pam.d /usr/lib/pam.d /var/lib/nlzos <<'PY'
 import os
 import re
 import stat

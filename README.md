@@ -281,9 +281,11 @@ without a usable output and leave the console black.
 
 ### Bootstrap packages
 
-A short Bash prelude installs Python and Rich when they are missing, then
-hands off to the Rich installer. The prelude uses the machine's enabled
-repositories and existing signature settings.
+A short Bash prelude installs Python (3.11 or newer) and Rich when they are
+missing, then hands off to the Rich installer. It requests the distribution's
+default Python flavor through the `python3-base` and `python3-rich`
+capabilities instead of pinning a version. The prelude uses the machine's
+enabled repositories and existing signature settings.
 
 The Python bootstrap then installs the remaining runtime and
 dotfiles/module dependencies. Nothing imports arbitrary keys automatically

@@ -34,8 +34,8 @@ REPOSITORY_FLAGS = {
     "priority": "--priority",
 }
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
-RUNTIME_PACKAGES = ("python313-base", "python313-rich", "chezmoi", "git", "curl",
-                    "unzip", "fontconfig", "zram-generator", "xdg-user-dirs")
+RUNTIME_PACKAGES = ("chezmoi", "git", "curl", "unzip", "fontconfig",
+                    "zram-generator", "xdg-user-dirs")
 OFFICIAL_REPOSITORY = re.compile(
     r"https?://download\.opensuse\.org/(?:tumbleweed/repo/oss|update/tumbleweed)/?"
 )
