@@ -612,7 +612,8 @@ def main():
     try:
         install_profiles(profiles, active_profiles, console, summary)
     except subprocess.CalledProcessError as error:
-        return stopped("Package management", f"RPM exited with status {error.returncode}. {error.stderr.strip()}")
+        detail = (error.stderr or "").strip() or "Review the transaction output."
+        return stopped("Package management", f"Zypper exited with status {error.returncode}. {detail}")
     except (OSError, ValueError) as error:
         return stopped("Package management", error)
 
