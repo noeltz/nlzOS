@@ -41,7 +41,41 @@ write_config /etc/opt/edge/policies/managed/nlzos.json <<'EOF'
   "UserFeedbackAllowed": false,
   "DefaultBrowserSettingEnabled": false,
   "SplitScreenEnabled": true,
-  "VerticalTabsAllowed": true
+  "VerticalTabsAllowed": true,
+  "TrackingPrevention": 3,
+  "BlockThirdPartyCookies": true,
+  "AutomaticHttpsDefault": 2,
+  "AdsSettingForIntrusiveAdsSites": 2,
+  "DefaultPopupsSetting": 2,
+  "MetricsReportingEnabled": false,
+  "SearchSuggestEnabled": false,
+  "AlternateErrorPagesEnabled": false,
+  "NetworkPredictionOptions": 2,
+  "Edge3PSerpTelemetryEnabled": false,
+  "EdgeAssetDeliveryServiceEnabled": false,
+  "CopilotCDPPageContext": false,
+  "EdgeEntraCopilotPageContext": false,
+  "BackgroundModeEnabled": false,
+  "EdgeCollectionsEnabled": false,
+  "EdgeFollowEnabled": false,
+  "WalletDonationEnabled": false,
+  "EdgeEnhanceImagesEnabled": false,
+  "EdgeManagementEnabled": false,
+  "PaymentMethodQueryEnabled": false,
+  "AutofillAddressEnabled": false,
+  "AutofillCreditCardEnabled": false,
+  "ExtensionInstallForcelist": [
+    "cimighlppcgcoapaliogpjjdehbnofhn;https://edge.microsoft.com/extensionwebstorebase/v1/crx"
+  ],
+  "3rdparty": {
+    "extensions": {
+      "cimighlppcgcoapaliogpjjdehbnofhn": {
+        "defaultFiltering": "complete",
+        "disableFirstRunPage": true,
+        "rulesets": ["+urlhaus-1"]
+      }
+    }
+  }
 }
 EOF
 
