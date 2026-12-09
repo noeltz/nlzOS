@@ -20,7 +20,7 @@ autorefresh = true
 
 [[repositories]]
 alias = "microsoft-edge"
-url = "https://packages.microsoft.com/yumrepos/edge"
+url = "https://packages.microsoft.com/yumrepos/edge-stable"
 enabled = true
 autorefresh = true
 
