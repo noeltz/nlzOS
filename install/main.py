@@ -107,7 +107,16 @@ def detect_system(console, summary):
     variant = system_variant()
     label = VARIANT_LABELS[variant]
     found = {name: set() for name in VARIANT_LABELS}
-    for repo in zypper_repositories():
+    repositories = zypper_repositories()
+    for repo in repositories:
+        urls = [item.text or "" for item in repo.findall("url")]
+        if any(REPOSITORY_VARIANT.search(url) for url in urls):
+            raise ValueError(
+                f"Repository {repo.attrib['alias']!r} has URL(s) {urls!r} containing the installer "
+                f"variable $opensuse_variant; remove it with 'zypper removerepo {repo.attrib['alias']}' "
+                "and rerun nlzOS"
+            )
+    for repo in repositories:
         if repo.get("enabled") != "1":
             continue
         for item in repo.findall("url"):
