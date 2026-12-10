@@ -195,8 +195,8 @@ initial `zypper dup` on later runs.
 ### Shell scripts
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`02_edge.sh`, `03_desktop.sh`, `04_xdg_user_dirs.sh`, and
-`05_opencode.sh`.
+`02_browser_theme.sh`, `02_edge.sh`, `03_desktop.sh`,
+`04_xdg_user_dirs.sh`, and `05_opencode.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -397,6 +397,12 @@ appear locked in Edge settings; the force-installed extension cannot be
 removed. Edge on Linux reports Windows-only policies such as diagnostic
 data, Spotlight, Collections, Follow, background mode, and metrics
 reporting as unknown, so those keys are omitted.
+
+`02_browser_theme.sh` creates a `color.json` policy file for each installed
+Chromium-family browser and gives it to the desktop user, so the dotfiles can
+rewrite it from the Noctalia palette without elevation. Chromium, Chrome, and
+Brave apply it. Edge reports `BrowserThemeColor` as an unknown policy on
+Linux, so its `color.json` has no visible effect.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall
