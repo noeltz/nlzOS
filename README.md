@@ -1,6 +1,7 @@
 # nlzOS
 
-Post-installation setup for a fresh, minimal openSUSE Tumbleweed system.
+Post-installation setup for a fresh, minimal openSUSE Tumbleweed or Slowroll
+system.
 
 nlzOS prepares the system, reconciles repositories, installs missing profile
 packages, runs configured shell scripts, installs user Flatpak apps, and
@@ -16,7 +17,8 @@ Related repositories: [dotfiles](https://github.com/noeltz/dotfiles) and
 
 ## Quick start
 
-From an interactive terminal on Tumbleweed, run as your normal user:
+From an interactive terminal on Tumbleweed or Slowroll, run as your normal
+user:
 
 ```bash
 curl -fO https://noeltz.github.io/nlzOS/i && bash i
@@ -45,9 +47,10 @@ sudo ./install/install.sh --config /path/to/config.toml
 
 | Stage | What happens |
 |---|---|
+| System detection | Identifies Tumbleweed or Slowroll from `/etc/os-release` and its enabled official repositories; refuses a system whose official repositories belong to the other variant. |
 | Repository refresh | Refreshes every enabled repository once. |
 | Distribution upgrade | Runs `zypper dup --no-force-resolution`; exit status 102 is accepted. |
-| Runtime packages | Installs missing runtime dependencies from official Tumbleweed OSS and Update repositories. |
+| Runtime packages | Installs missing runtime dependencies from official Tumbleweed or Slowroll OSS and Update repositories. |
 | Reboot check | Asks Zypper whether a reboot is recommended. |
 | Configuration | Loads and validates the TOML file. |
 | Repositories | Adds or updates configured repositories; refuses alias, URL, or GPG mismatches without changing sources. |
@@ -90,9 +93,9 @@ of `config.toml` and installing with `--config`.
 
 - `development` requests `git` and `ShellCheck`. Docker and Zed are not
   included.
-- `gaming` requests `steam` from the official Tumbleweed Non-OSS repository,
-  which must already be enabled. nlzOS does not add it or install Proton
-  tools separately.
+- `gaming` requests `steam` from the official Tumbleweed or Slowroll Non-OSS
+  repository, which must already be enabled. nlzOS does not add it or
+  install Proton tools separately.
 - `virtualization` is for the host and requests `libvirt`, its QEMU driver,
   and `virt-manager` without installer-managed services, networks, or
   groups.
@@ -117,6 +120,17 @@ sudo NLZOS_XDG_CONFIG_HOME="$XDG_CONFIG_HOME" ./install/install.sh
 ```
 
 ## Configuration
+
+### openSUSE variants
+
+nlzOS supports openSUSE Tumbleweed and Slowroll. The first stage reads the
+`ID` field from `/etc/os-release` (`opensuse-tumbleweed` or
+`opensuse-slowroll`) and checks which variant's official OSS, Non-OSS, and
+Update repositories are enabled. A system whose enabled official
+repositories belong to the other variant is refused, because that indicates
+an unfinished conversion. Complete the switch with
+`opensuse-migration-tool` (or by running `zypper dup` against the target
+repositories) before running nlzOS.
 
 ### Package profiles
 
@@ -168,9 +182,13 @@ repository for `adw-gtk3-theme` and `qtengine`, the official Brave
 release repository for `brave-origin`, and the official Microsoft Edge
 release repository for `microsoft-edge-stable`, alongside Firefox.
 Official repositories have preference at the standard Zypper priority
-of 99; `nlzOS-packages` uses 120.
+of 99; `nlzOS-packages` uses 120. Its URL ends in `$opensuse_variant`, which
+resolves to `openSUSE_Tumbleweed` or `openSUSE_Slowroll` for the detected
+variant.
 Review signing-key prompts before trusting a key. Existing third-party
-repositories and packages are not removed automatically.
+repositories and packages are not removed automatically. An existing
+repository whose URL differs from the configured one is refused rather than
+rewritten, so review it manually after converting a system.
 
 To configure another signed source, add a table like this to a copy of
 `config.toml`, replacing the example URL:
@@ -292,8 +310,9 @@ enabled repositories and existing signature settings.
 The Python bootstrap then installs the remaining runtime and
 dotfiles/module dependencies. Nothing imports arbitrary keys automatically
 or forces conflict resolution. All missing bootstrap packages are installed
-only from enabled, GPG-checked repositories at the standard Tumbleweed OSS
-and Update URLs on `download.opensuse.org`. Custom repository URLs are not
+only from enabled, GPG-checked repositories at the standard Tumbleweed or
+Slowroll OSS and Update URLs on `download.opensuse.org` or
+`cdn.opensuse.org` for the detected variant. Custom repository URLs are not
 recognized for this step.
 
 ## Desktop session
@@ -301,7 +320,7 @@ recognized for this step.
 ### Greeter preflight
 
 With `desktop` active, a read-only preflight accepts only a missing greetd
-config, the stock Tumbleweed config (`vt = 1`, `agreety --cmd /bin/sh`,
+config, the stock openSUSE config (`vt = 1`, `agreety --cmd /bin/sh`,
 user `greeter`), or the exact current tuigreet config written by nlzOS.
 Older tuigreet configurations require manual handling.
 

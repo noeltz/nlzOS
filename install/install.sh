@@ -28,9 +28,11 @@ fi
 os_release=/etc/os-release
 [[ -e $os_release ]] || os_release=/usr/lib/os-release
 # shellcheck source=/dev/null
-if ! (unset ID; source "$os_release" && [[ ${ID:-} == opensuse-tumbleweed ]]); then
-    fail 1 'This installer requires openSUSE Tumbleweed.'
-fi
+variant=$(unset ID; source "$os_release" && case ${ID:-} in
+    opensuse-tumbleweed) echo tumbleweed ;;
+    opensuse-slowroll) echo slowroll ;;
+esac)
+[[ -n $variant ]] || fail 1 'This installer requires openSUSE Tumbleweed or Slowroll.'
 
 [[ -t 0 && -t 1 ]] || fail 1 'Run from an interactive terminal to review Zypper prompts.'
 
@@ -54,15 +56,20 @@ if (( ${#runtime[@]} )); then
     status "Preparing the installer runtime: ${runtime[*]}"
     repository_table=$("$zypper" --terse --no-refresh repos --uri) ||
         fail "$?" 'Could not list repositories for runtime installation.'
+    case $variant in
+        tumbleweed) official_paths=(tumbleweed/repo/oss update/tumbleweed) ;;
+        slowroll) official_paths=(slowroll/repo/oss update/slowroll/repo/oss) ;;
+    esac
     # Use Zypper's repository numbers; aliases vary across installations.
-    official_repos=$(awk -F ' *\\| *' '
-        NF == 7 && $1 ~ /^ *[0-9]+$/ && $4 == "Yes" && $5 ~ /Yes$/ &&
-        $7 ~ /^https?:\/\/download\.opensuse\.org\/(tumbleweed\/repo\/oss|update\/tumbleweed)\/?$/ {
-            print $1 + 0
+    official_repos=$(awk -F ' *\\| *' -v oss="${official_paths[0]}" -v update="${official_paths[1]}" '
+        NF == 7 && $1 ~ /^ *[0-9]+$/ && $4 == "Yes" && $5 ~ /Yes$/ {
+            uri = $7
+            sub(/\/+$/, "", uri)
+            if (uri ~ "^https?://(download|cdn)\\.opensuse\\.org/(" oss "|" update ")$") print $1 + 0
         }
     ' <<< "$repository_table") || fail "$?" 'Could not identify official runtime repositories.'
     [[ -n $official_repos ]] ||
-        fail 1 'Enable an official Tumbleweed OSS or Update repository with GPG checking and rerun nlzOS.'
+        fail 1 "Enable an official ${variant^} OSS or Update repository with GPG checking and rerun nlzOS."
     repo_args=()
     while IFS= read -r number; do
         repo_args+=(--repo "$number")

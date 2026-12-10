@@ -7,7 +7,7 @@ apps = ["com.github.tchx84.Flatseal"]
 
 [[repositories]]
 alias = "nlzOS-packages"
-url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/openSUSE_Tumbleweed"
+url = "https://download.opensuse.org/repositories/home:/noeltz:/nlzOS-packages/$opensuse_variant"
 enabled = true
 autorefresh = true
 priority = 120

@@ -19,7 +19,7 @@ try:
     from rich.table import Table
     from rich.text import Text
 except ImportError as error:
-    sys.exit(f"nlzOS: Could not start Rich from the Tumbleweed runtime: {error}")
+    sys.exit(f"nlzOS: Could not start Rich from the openSUSE runtime: {error}")
 
 
 ZYPPER = "/usr/bin/zypper"
@@ -36,9 +36,20 @@ REPOSITORY_FLAGS = {
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
 RUNTIME_PACKAGES = ("chezmoi", "git", "curl", "unzip", "fontconfig",
                     "zram-generator", "xdg-user-dirs")
+VARIANTS = {"opensuse-tumbleweed": "tumbleweed", "opensuse-slowroll": "slowroll"}
+VARIANT_LABELS = {"tumbleweed": "openSUSE Tumbleweed", "slowroll": "openSUSE Slowroll"}
+VARIANT_TARGETS = {"tumbleweed": "openSUSE_Tumbleweed", "slowroll": "openSUSE_Slowroll"}
 OFFICIAL_REPOSITORY = re.compile(
-    r"https?://download\.opensuse\.org/(?:tumbleweed/repo/oss|update/tumbleweed)/?"
+    r"https?://(?:download|cdn)\.opensuse\.org/(?:"
+    r"tumbleweed/repo/oss|update/tumbleweed|slowroll/repo/oss|update/slowroll/repo/oss"
+    r")/?"
 )
+BASE_REPOSITORY = re.compile(
+    r"https?://(?:download|cdn)\.opensuse\.org/(?:"
+    r"(tumbleweed|slowroll)/repo/(?:oss|non-oss)|update/(tumbleweed|slowroll)(?:/repo/oss)?"
+    r")/?"
+)
+REPOSITORY_VARIANT = re.compile(r"\$(?:opensuse_variant(?![A-Za-z0-9_])|\{opensuse_variant\})")
 
 
 def message(console, label, detail, style="cyan"):
@@ -72,6 +83,51 @@ def zypper_repositories():
     if repo_list is None:
         raise ValueError("Zypper did not return a repository list")
     return repo_list.findall("repo")
+
+
+def system_variant():
+    for path in (Path("/etc/os-release"), Path("/usr/lib/os-release")):
+        try:
+            content = path.read_text()
+        except OSError:
+            continue
+        for line in content.splitlines():
+            name, _, value = line.partition("=")
+            if name != "ID":
+                continue
+            identifier = value.strip().strip("\"'")
+            if identifier not in VARIANTS:
+                raise ValueError(f"Unsupported distribution ID {identifier or '(empty)'!r}; "
+                                 "nlzOS supports openSUSE Tumbleweed and Slowroll")
+            return VARIANTS[identifier]
+    raise ValueError("Could not read the distribution ID from /etc/os-release")
+
+
+def detect_system(console, summary):
+    variant = system_variant()
+    label = VARIANT_LABELS[variant]
+    found = {name: set() for name in VARIANT_LABELS}
+    for repo in zypper_repositories():
+        if repo.get("enabled") != "1":
+            continue
+        for item in repo.findall("url"):
+            match = BASE_REPOSITORY.fullmatch(item.text or "")
+            if match:
+                found[match.group(1) or match.group(2)].add(repo.attrib["alias"])
+
+    foreign = "slowroll" if variant == "tumbleweed" else "tumbleweed"
+    if found[foreign]:
+        raise ValueError(
+            f"Enabled {VARIANT_LABELS[foreign]} repositories are active on this {label} system: "
+            f"{', '.join(sorted(found[foreign]))}; finish the conversion with "
+            "opensuse-migration-tool or zypper dup before running nlzOS"
+        )
+    if not found[variant]:
+        raise ValueError(f"Enable an official {label} OSS or Update repository with GPG checking "
+                         "and rerun nlzOS")
+    summary["System"] = f"{label}\nOfficial repositories: {', '.join(sorted(found[variant]))}"
+    message(console, "OK", summary["System"], "green")
+    return variant
 
 
 def string_list(value):
@@ -230,13 +286,15 @@ def repository_basearch():
     return architecture
 
 
-def normalized_repository_url(url):
+def normalized_repository_url(url, variant):
     if REPOSITORY_BASEARCH.search(url):
         url = REPOSITORY_BASEARCH.sub(repository_basearch(), url)
+    if REPOSITORY_VARIANT.search(url):
+        url = REPOSITORY_VARIANT.sub(VARIANT_TARGETS[variant], url)
     return url.rstrip("/")
 
 
-def reconcile_repositories(repositories, console, summary):
+def reconcile_repositories(repositories, variant, console, summary):
     if not repositories:
         console.print("No additional repositories configured.")
         summary["Repositories"] = "None configured"
@@ -252,7 +310,8 @@ def reconcile_repositories(repositories, console, summary):
         repo = current[alias]
         urls = [item.text or "" for item in repo.findall("url")]
         if ([item.rstrip("/") for item in urls] != [url.rstrip("/")]
-                and [normalized_repository_url(item) for item in urls] != [normalized_repository_url(url)]):
+                and [normalized_repository_url(item, variant) for item in urls]
+                != [normalized_repository_url(url, variant)]):
             raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but configuration requests {url!r}; no source was changed")
         if repo.get("gpgcheck") != "1" or not any(
             repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")
@@ -342,7 +401,7 @@ def upgrade_system(console, summary):
     return result.returncode == 102
 
 
-def install_runtime(console, summary):
+def install_runtime(variant, console, summary):
     packages = missing_packages(RUNTIME_PACKAGES)
     if not packages:
         summary["Runtime packages"] = "Already installed"
@@ -351,7 +410,8 @@ def install_runtime(console, summary):
 
     repositories = official_repositories()
     if not repositories:
-        raise ValueError("Enable an official Tumbleweed OSS or Update repository with GPG checking and rerun nlzOS")
+        raise ValueError(f"Enable an official {VARIANT_LABELS[variant]} OSS or Update repository "
+                         "with GPG checking and rerun nlzOS")
     options = [item for alias in repositories for item in ("--repo", alias)]
     console.print(Text(f"Installing missing runtime packages: {', '.join(packages)}"))
     handoff(console)
@@ -516,7 +576,7 @@ def main():
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
     summary = dict.fromkeys((
-        "Repository refresh", "Distribution upgrade", "Runtime packages", "Reboot",
+        "System", "Repository refresh", "Distribution upgrade", "Runtime packages", "Reboot",
         "Repositories", "Hardware", "Active profiles", "Profile packages",
         "Scripts", "User applications", "User dotfiles",
     ), "Not reached")
@@ -533,11 +593,19 @@ def main():
         show_summary(console, summary, f"Run stopped: {stage}", "bold red")
         return code
 
-    console.print(Panel(Text("System setup for openSUSE Tumbleweed\n"
+    console.print(Panel(Text("System setup for openSUSE Tumbleweed and Slowroll\n"
                              "Bootstrap, packages, and user configuration in one run.\n"
                              "Review Zypper output and prompts as each stage runs."),
                         title=Text("nlzOS", style="bold magenta"),
                         border_style="magenta", box=box.ASCII, expand=False))
+
+    heading("System detection")
+    try:
+        variant = detect_system(console, summary)
+    except subprocess.CalledProcessError as error:
+        return stopped("System detection", f"Zypper exited with status {error.returncode}. Review its output.")
+    except (OSError, ValueError, ElementTree.ParseError) as error:
+        return stopped("System detection", error)
 
     heading("Repository refresh")
     try:
@@ -555,7 +623,7 @@ def main():
 
     heading("Runtime packages")
     try:
-        reboot_needed = install_runtime(console, summary) or reboot_needed
+        reboot_needed = install_runtime(variant, console, summary) or reboot_needed
     except subprocess.CalledProcessError as error:
         return stopped("Runtime packages", f"Zypper exited with status {error.returncode}. Review its output.")
     except (OSError, ValueError, ElementTree.ParseError) as error:
@@ -579,7 +647,7 @@ def main():
     heading("Repositories")
     summary["Repositories"] = "No changes confirmed"
     try:
-        reconcile_repositories(repositories, console, summary)
+        reconcile_repositories(repositories, variant, console, summary)
     except subprocess.CalledProcessError as error:
         return stopped("Repository management", f"Zypper exited with status {error.returncode}. Review its output.")
     except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
