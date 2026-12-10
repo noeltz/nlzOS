@@ -103,19 +103,37 @@ def system_variant():
     raise ValueError("Could not read the distribution ID from /etc/os-release")
 
 
+def repair_token_repositories(variant, repositories, console):
+    repaired = []
+    for repo in repositories:
+        alias = repo.attrib["alias"]
+        urls = [item.text or "" for item in repo.findall("url")]
+        if not any(REPOSITORY_VARIANT.search(url) for url in urls):
+            continue
+        if len(urls) != 1:
+            raise ValueError(f"repository {alias!r} has URL(s) {urls!r} containing the installer "
+                             f"variable $opensuse_variant; remove it with 'zypper removerepo {alias}' "
+                             "and rerun nlzOS")
+        # A literal $opensuse_variant can only come from an interrupted nlzOS run.
+        options = ["--gpgcheck" if repo.get("gpgcheck") == "1" else "--no-gpgcheck",
+                   "--name", repo.get("name", alias),
+                   "--enable" if repo.get("enabled") == "1" else "--disable",
+                   "--refresh" if repo.get("autorefresh") == "1" else "--no-refresh",
+                   "--priority", repo.get("priority", "99")]
+        console.print(Text(f"Repairing repository {alias}: resolving $opensuse_variant."))
+        subprocess.run([ZYPPER, "removerepo", "--", alias], check=True)
+        subprocess.run([ZYPPER, "addrepo", *options, "--",
+                        resolved_repository_url(urls[0], variant), alias], check=True)
+        repaired.append(alias)
+    return repaired
+
+
 def detect_system(console, summary):
     variant = system_variant()
     label = VARIANT_LABELS[variant]
     found = {name: set() for name in VARIANT_LABELS}
     repositories = zypper_repositories()
-    for repo in repositories:
-        urls = [item.text or "" for item in repo.findall("url")]
-        if any(REPOSITORY_VARIANT.search(url) for url in urls):
-            raise ValueError(
-                f"Repository {repo.attrib['alias']!r} has URL(s) {urls!r} containing the installer "
-                f"variable $opensuse_variant; remove it with 'zypper removerepo {repo.attrib['alias']}' "
-                "and rerun nlzOS"
-            )
+    repaired = repair_token_repositories(variant, repositories, console)
     for repo in repositories:
         if repo.get("enabled") != "1":
             continue
@@ -134,8 +152,11 @@ def detect_system(console, summary):
     if not found[variant]:
         raise ValueError(f"Enable an official {label} OSS or Update repository with GPG checking "
                          "and rerun nlzOS")
-    summary["System"] = f"{label}\nOfficial repositories: {', '.join(sorted(found[variant]))}"
-    message(console, "OK", summary["System"], "green")
+    detail = f"{label}\nOfficial repositories: {', '.join(sorted(found[variant]))}"
+    if repaired:
+        detail += f"\nRepaired repositories: {', '.join(repaired)}"
+    summary["System"] = detail
+    message(console, "OK", detail, "green")
     return variant
 
 

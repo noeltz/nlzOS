@@ -132,6 +132,10 @@ an unfinished conversion. Complete the switch with
 `opensuse-migration-tool` (or by running `zypper dup` against the target
 repositories) before running nlzOS.
 
+A repository URL that still contains the literal `$opensuse_variant` token,
+which can only come from an interrupted earlier run, is rewritten by the
+detection stage to the resolved URL with its other settings preserved.
+
 ### Package profiles
 
 The default profiles are `base` (`jq`, `micro-editor`, `ripgrep`, `rsync`),
