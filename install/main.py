@@ -286,11 +286,15 @@ def repository_basearch():
     return architecture
 
 
+def resolved_repository_url(url, variant):
+    # Zypper expands $basearch itself; only the nlzOS token needs resolving.
+    return REPOSITORY_VARIANT.sub(VARIANT_TARGETS[variant], url)
+
+
 def normalized_repository_url(url, variant):
+    url = resolved_repository_url(url, variant)
     if REPOSITORY_BASEARCH.search(url):
         url = REPOSITORY_BASEARCH.sub(repository_basearch(), url)
-    if REPOSITORY_VARIANT.search(url):
-        url = REPOSITORY_VARIANT.sub(VARIANT_TARGETS[variant], url)
     return url.rstrip("/")
 
 
@@ -312,7 +316,8 @@ def reconcile_repositories(repositories, variant, console, summary):
         if ([item.rstrip("/") for item in urls] != [url.rstrip("/")]
                 and [normalized_repository_url(item, variant) for item in urls]
                 != [normalized_repository_url(url, variant)]):
-            raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but configuration requests {url!r}; no source was changed")
+            raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but the configuration resolves to "
+                             f"{resolved_repository_url(url, variant)!r}; no source was changed")
         if repo.get("gpgcheck") != "1" or not any(
             repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")
         ):
@@ -338,7 +343,8 @@ def reconcile_repositories(repositories, variant, console, summary):
         if repo is None:
             console.print(Text(f"Adding repository {alias}."))
             handoff(console)
-            subprocess.run([ZYPPER, "addrepo", "--gpgcheck", *options, "--", url, alias], check=True)
+            subprocess.run([ZYPPER, "addrepo", "--gpgcheck", *options, "--",
+                            resolved_repository_url(url, variant), alias], check=True)
             changes_made.append(f"Added {alias}")
         elif options:
             console.print(Text(f"Updating repository {alias}: {', '.join(changes)}."))
