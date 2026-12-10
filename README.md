@@ -382,19 +382,21 @@ alternatives. KWrite and Okular remain the text and PDF defaults.
 
 `02_edge.sh` writes a managed Edge policy to
 `/etc/opt/edge/policies/managed/nlzos.json` when Edge is installed. It
-hides the sidebar, Copilot toolbar entry, shopping and recommendation
-surfaces, Spotlight tips, new-tab content and background, and diagnostic
-reporting while keeping Workspaces, Microsoft account sign-in, Bing, and
-Widevine. It approximates the ad-blocking and privacy presets of Helium:
-it force-installs uBlock Origin Lite from Edge Add-ons, locks it on with
+hides the sidebar and Copilot, shopping and recommendation surfaces,
+new-tab content and background, and feedback prompts while keeping
+Workspaces, Microsoft account sign-in, Bing, and Widevine. It
+approximates the ad-blocking and privacy presets of Helium: it
+force-installs uBlock Origin Lite from Edge Add-ons, locks it on with
 Complete filtering and the malicious-URL list, enables Strict tracking
-prevention, blocks third-party cookies and intrusive ads, upgrades
-navigations to HTTPS, and turns off search suggestions, prefetching,
-alternate error pages, autofill, and Edge feature telemetry. uBlock
+prevention, blocks third-party cookies and intrusive ads, forces
+HTTPS-Only mode, and turns off search suggestions, prefetching,
+alternate error pages, autofill, and payment-method lookup. uBlock
 Origin Lite is used instead of classic uBlock Origin because Edge is
 retiring Manifest V2 extensions. Managed policies are mandatory and
 appear locked in Edge settings; the force-installed extension cannot be
-removed.
+removed. Edge on Linux reports Windows-only policies such as diagnostic
+data, Spotlight, Collections, Follow, background mode, and metrics
+reporting as unknown, so those keys are omitted.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall
