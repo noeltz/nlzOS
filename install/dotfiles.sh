@@ -41,5 +41,5 @@ if ! "${cm[@]}" init </dev/null >&2 ||
     exit 0
 fi
 
-"${cm[@]}" apply --force --verbose --exclude=remove </dev/null >&2
+"${cm[@]}" apply --force --exclude=remove </dev/null >&2
 echo 'Applied bootstrap defaults; chezmoi is not connected'
