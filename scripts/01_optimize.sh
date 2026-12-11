@@ -123,6 +123,20 @@ optimize_snapper() {
     echo 'Snapper: retention configured; no cleanup run.'
 }
 
+configure_lid() {
+    local path=/etc/systemd/logind.conf.d/90-nlzos.conf
+    if cmp -s -- "$path" <(printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n'); then
+        return
+    fi
+    write_config "$path" <<'EOF'
+[Login]
+HandleLidSwitch=ignore
+HandleLidSwitchExternalPower=ignore
+EOF
+    systemctl restart systemd-logind.service
+    echo 'Lid: suspend disabled; niri locks on lid close.'
+}
+
 optimize_boot
 optimize_swap
 disable_packagekit
@@ -131,3 +145,4 @@ write_config /etc/zypp/zypp.conf.d/90-nlzos.conf <<'EOF'
 download.max_concurrent_connections = 10
 EOF
 optimize_snapper
+configure_lid
