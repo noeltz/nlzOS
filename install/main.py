@@ -452,7 +452,7 @@ def install_runtime(variant, console, summary):
     console.print(Text(f"Installing missing runtime packages: {', '.join(packages)}"))
     handoff(console)
     result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
-                             "--no-recommends", "--no-force-resolution", "--", *packages])
+                             "--no-force-resolution", "--", *packages])
     if result.returncode not in (0, 102):
         raise ValueError(f"Zypper exited with status {result.returncode}; review the output above")
     remaining = missing_packages(RUNTIME_PACKAGES)
@@ -493,8 +493,7 @@ def install_profiles(profiles, active_profiles, console, summary):
 
     console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
     handoff(console)
-    options = ["--no-recommends"] if "desktop" in active_profiles else []
-    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", *options, "--", *missing])
+    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
     if result.returncode not in (0, 102):
         raise ValueError(f"Zypper exited with status {result.returncode}; review the transaction output above")
     remaining = missing_packages(packages)

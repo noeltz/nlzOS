@@ -29,11 +29,11 @@ packages = ["jq", "micro-editor", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
-    "adw-gtk3-theme", "alacritty", "audacious", "brave-origin", "microsoft-edge-stable",
+    "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin", "microsoft-edge-stable",
     "cava", "cups-pk-helper", "dejavu-fonts",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
-    "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "zsh",
+    "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "upower", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xwayland-satellite",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
     "kio-extras", "kio-fuse", "ffmpegthumbs", "kdegraphics-thumbnailers", "filelight",

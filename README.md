@@ -69,8 +69,9 @@ row reflects Zypper's checks, not changes made by arbitrary shell scripts.
 ## Daily usage
 
 Re-running is the normal update path. The installer skips satisfied work,
-refreshes only changed repositories, and installs only missing packages; it
-never removes unlisted repositories or packages. Shell scripts run every
+refreshes only changed repositories, and installs only missing packages. The
+desktop script removes only the automatically installed GNOME Polkit agent;
+no other unlisted repository or package is removed. Shell scripts run every
 time and must be repeatable themselves.
 
 ### Custom configuration
@@ -146,10 +147,13 @@ authentication agent, and greetd with `greetd-branding-upstream` to ensure
 the stock config on fresh installs. It explicitly includes
 `xwayland-satellite` for X11 applications.
 
-When `desktop` is active, the combined profile transaction uses
-`--no-recommends`, including for packages from other active profiles.
-CLI-only transactions, Zypper's global configuration, and the initial
-distribution upgrade are unchanged. The installer does not remove existing
+The combined profile transaction installs recommended packages, including
+for packages from other active profiles. Zypper's global configuration and
+the initial distribution upgrade are unchanged. Because `niri` recommends
+`polkit-gnome`, the desktop script removes that agent when Zypper installed
+it automatically, so it cannot conflict with the KDE Polkit agent; an
+explicitly installed GNOME agent still requires manual review. Apart from
+that automatically installed agent, the installer does not remove existing
 packages or guarantee they stay absent after unrelated package-manager
 operations.
 
@@ -218,7 +222,7 @@ initial `zypper dup` on later runs.
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
 `02_browser_theme.sh`, `02_edge.sh`, `03_desktop.sh`,
-`04_xdg_user_dirs.sh`, and `05_opencode.sh`.
+`04_xdg_user_dirs.sh`, `05_opencode.sh`, and `06_services.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -353,10 +357,10 @@ The installer enables greetd for the next graphical boot without starting
 it.
 
 On a minimal fresh install it also attaches the packaged KDE Polkit agent to
-Niri for future logins. An installed conflicting `polkit-gnome` agent is
-rejected rather than removed or retained as the chosen agent. This is not
-an exhaustive check for every possible conflicting daemon. The installer
-does not change the current session.
+Niri for future logins. An explicitly installed conflicting `polkit-gnome`
+agent is rejected rather than removed; an agent that Zypper installed
+automatically is removed. This is not an exhaustive check for every possible
+conflicting daemon. The installer does not change the current session.
 
 Custom greeter setups require manual migration. Keep a working recovery TTY
 and back up `/etc/greetd/config.toml` before editing it. Reboot manually
@@ -469,6 +473,29 @@ leaves disk swap intact. It masks PackageKit when present and idle, sets
 Zypper's download concurrency to 10 for future operations, and configures
 Snapper root retention (10 ordinary, 4 important, 30-minute minimum age).
 It does not delete snapshots or change vendor or recommendation policy.
+
+## System services
+
+`06_services.sh` runs on desktop installs after the packages and desktop
+configuration are in place. It enables hardware-dependent services and
+verifies them:
+
+- Bluetooth: when `/sys/class/bluetooth` reports an adapter, the script
+  enables and starts `bluetooth.service`. If `bluetoothctl show` does not
+  report `Powered: yes`, it unblocks rfkill and powers the adapter on,
+  warning if it stays off. Without an adapter Bluetooth is skipped.
+- Power: with a battery (`/sys/class/power_supply/BAT*`), the script enables
+  and starts `upower.service` and `power-profiles-daemon.service`, then
+  checks that `upower -e` reports a battery device. Desktops without a
+  battery are skipped.
+- PipeWire: `pipewire.socket`, `pipewire-pulse.socket`, and
+  `wireplumber.service` are enabled for all users, so audio starts with the
+  first login.
+
+The `desktop` profile installs `bluez` and `upower` alongside the existing
+`power-profiles-daemon` and PipeWire packages. Missing packages and failing
+service commands stop the installer; verification problems are reported as
+warnings.
 
 ## Troubleshooting and recovery
 

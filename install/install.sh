@@ -76,14 +76,14 @@ if (( ${#runtime[@]} )); then
     done <<< "$official_repos"
 
     runtime_status=0
-    "$zypper" --quiet --no-refresh install "${repo_args[@]}" --no-recommends \
+    "$zypper" --quiet --no-refresh install "${repo_args[@]}" \
         --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
     if (( runtime_status != 0 )); then
         status 'Repository metadata is stale; refreshing before the runtime install.'
         "$zypper" refresh ||
             fail "$?" 'Repository refresh failed while preparing the installer runtime.'
         runtime_status=0
-        "$zypper" --quiet --no-refresh install "${repo_args[@]}" --no-recommends \
+        "$zypper" --quiet --no-refresh install "${repo_args[@]}" \
             --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
     fi
     case $runtime_status in

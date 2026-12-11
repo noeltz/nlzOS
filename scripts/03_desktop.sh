@@ -267,17 +267,33 @@ except (OSError, UnicodeError, ValueError, subprocess.SubprocessError) as error:
 PY
 }
 
+polkit_gnome_auto_installed() {
+    [[ -r /var/lib/zypp/AutoInstalled ]] &&
+        grep -Fxq polkit-gnome /var/lib/zypp/AutoInstalled
+}
+
 check_polkit_conflict() {
+    local mode=${1:-configure} rpm_status
     if rpm -q polkit-gnome >/dev/null; then
-        fail 'The GNOME Polkit agent is installed and may conflict with KDE Polkit. Resolve it manually before rerunning.'
+        polkit_gnome_auto_installed ||
+            fail 'The GNOME Polkit agent is installed explicitly and may conflict with KDE Polkit. Resolve it manually before rerunning.'
+        if [[ $mode == --check ]]; then
+            return 0
+        fi
+        printf 'Desktop setup: removing the automatically installed GNOME Polkit agent.\n'
+        zypper --non-interactive remove polkit-gnome ||
+            fail 'Could not remove the automatically installed GNOME Polkit agent.'
+        if rpm -q polkit-gnome >/dev/null; then
+            fail 'The GNOME Polkit agent is still installed after removal.'
+        fi
     else
-        local rpm_status=$?
+        rpm_status=$?
         [[ $rpm_status == 1 ]] || fail "Could not query the GNOME Polkit package (RPM exit $rpm_status)."
     fi
 }
 
 case $#:${1:-} in
-    1:--check) check_greeter_config --check; check_greetd_pam --check; check_polkit_conflict; exit 0 ;;
+    1:--check) check_greeter_config --check; check_greetd_pam --check; check_polkit_conflict --check; exit 0 ;;
     0:) ;;
     *) fail 'Usage: 03_desktop.sh [--check]' ;;
 esac
