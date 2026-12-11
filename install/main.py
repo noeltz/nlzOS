@@ -709,6 +709,7 @@ def main():
             subprocess.run(["/bin/bash", "--", str(desktop_script), "--check"], env=environment, check=True)
         except (OSError, subprocess.CalledProcessError) as error:
             return stopped("Desktop preflight", error)
+        message(console, "OK", "Desktop preflight passed; nothing to do.", "green")
 
     heading("Profile packages")
     summary["Profile packages"] = "No installs confirmed"

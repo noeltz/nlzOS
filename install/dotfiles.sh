@@ -15,7 +15,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
 cm=(chezmoi --source "$tmp/source" --config "$tmp/chezmoi.toml"
     --cache "$tmp/cache" --persistent-state "$tmp/state" --destination "$HOME")
-if ! GIT_TERMINAL_PROMPT=0 git clone --depth 1 -- "$repo" "$tmp/source" </dev/null >&2; then
+if ! GIT_TERMINAL_PROMPT=0 git clone --quiet --depth 1 -- "$repo" "$tmp/source" </dev/null >&2; then
     echo 'Skipped: could not clone dotfiles repository'
     exit 0
 fi
