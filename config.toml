@@ -18,18 +18,12 @@ url = "https://brave-browser-rpm-release.s3.brave.com/$basearch"
 enabled = true
 autorefresh = true
 
-[[repositories]]
-alias = "microsoft-edge"
-url = "https://packages.microsoft.com/yumrepos/edge-stable"
-enabled = true
-autorefresh = true
-
 [profiles.base]
 packages = ["jq", "micro-editor", "ripgrep", "rsync"]
 
 [profiles.desktop]
 packages = [
-    "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin", "microsoft-edge-stable",
+    "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin",
     "cava", "cups-pk-helper", "dejavu-fonts",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",

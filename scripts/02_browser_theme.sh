@@ -37,7 +37,6 @@ prepare google-chrome-stable /etc/opt/chrome/policies/managed color.json
 prepare google-chrome /etc/opt/chrome/policies/managed color.json
 prepare brave /etc/brave/policies/managed color.json
 prepare brave-origin /etc/brave/policies/managed color.json
-prepare microsoft-edge-stable /etc/opt/edge/policies/managed color.json
 
 prepare brave /etc/brave/policies/managed brave-privacy.json
 prepare brave-origin /etc/brave/policies/managed brave-privacy.json

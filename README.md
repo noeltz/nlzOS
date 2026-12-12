@@ -186,9 +186,11 @@ fingerprint packages are selected by default.
 ### Repositories
 
 The bundled configuration adds the `nlzOS-packages` community OBS
-repository for `adw-gtk3-theme` and `qtengine`, the official Brave
-release repository for `brave-origin`, and the official Microsoft Edge
-release repository for `microsoft-edge-stable`, alongside Firefox.
+repository for `adw-gtk3-theme` and `qtengine` and the official Brave
+release repository for `brave-origin`, alongside Firefox. Vivaldi is not
+configured as a repository: `02_vivaldi.sh` installs it from the official
+RPM, and the package adds its own update repository, which nlzOS leaves
+enabled.
 Official repositories have preference at the standard Zypper priority
 of 99; `nlzOS-packages` uses 120. Its URL ends in `$opensuse_variant`, which
 resolves to `openSUSE_Tumbleweed` or `openSUSE_Slowroll` for the detected
@@ -221,7 +223,7 @@ initial `zypper dup` on later runs.
 ### Shell scripts
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`02_browser_theme.sh`, `02_edge.sh`, `03_desktop.sh`,
+`02_browser_theme.sh`, `02_vivaldi.sh`, `03_desktop.sh`,
 `04_xdg_user_dirs.sh`, `05_opencode.sh`, and `06_services.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
@@ -399,7 +401,7 @@ lock-on-screen-lock policy.
 
 ### Applications
 
-The default desktop includes Brave Origin, Microsoft Edge, and Firefox;
+The default desktop includes Brave Origin, Vivaldi, and Firefox;
 Dolphin, Ark, Gwenview, KWrite, Okular, PDF Arranger, Filelight,
 Partition Manager, KFind, and Plasma System Monitor; Haruna, mpv,
 Audacious, yt-dlp, MediaInfo, and pavucontrol-qt; KDE Connect, Print
@@ -407,30 +409,24 @@ Manager, Skanpage, and firewall-config. The dotfiles prefer Brave Origin
 for web links and Haruna for video, retaining Firefox and mpv as
 alternatives. KWrite and Okular remain the text and PDF defaults.
 
-`02_edge.sh` writes a managed Edge policy to
-`/etc/opt/edge/policies/managed/nlzos.json` when Edge is installed. It
-hides the sidebar and Copilot, shopping and recommendation surfaces,
-new-tab content and background, and feedback prompts while keeping
-Workspaces, Microsoft account sign-in, Bing, and Widevine. It
-approximates the ad-blocking and privacy presets of Helium: it
-force-installs uBlock Origin Lite from Edge Add-ons, locks it on with
-Complete filtering and the malicious-URL list, enables Strict tracking
-prevention, blocks third-party cookies and intrusive ads, forces
-HTTPS-Only mode, and turns off search suggestions, prefetching,
-alternate error pages, autofill, and payment-method lookup. uBlock
-Origin Lite is used instead of classic uBlock Origin because Edge is
-retiring Manifest V2 extensions. Managed policies are mandatory and
-appear locked in Edge settings; the force-installed extension cannot be
-removed. Edge on Linux reports Windows-only policies such as diagnostic
-data, Spotlight, Collections, Follow, background mode, and metrics
-reporting as unknown, so those keys are omitted.
+`02_vivaldi.sh` installs Vivaldi from the official signed RPM published
+on vivaldi.com for x86_64 or aarch64. It reads the current stable version
+from the download page, skips the download when the installed version is
+current or newer, imports the published signing key, checks the RPM
+signature, and installs with Zypper. The RPM's post-install script adds
+Vivaldi's own update repository and signing key; nlzOS leaves that
+repository enabled, so `zypper dup` keeps the browser current. Vivaldi is
+not managed by policy; configure it in its own settings, which include
+the built-in ad and tracker blocker.
 
 `02_browser_theme.sh` creates a `color.json` policy file for each installed
 Chromium-family browser and gives it to the desktop user, so the dotfiles can
 rewrite it from the Noctalia palette without elevation. Chromium, Chrome, and
-Brave apply it. Edge reports `BrowserThemeColor` as an unknown policy on
-Linux, so its `color.json` has no visible effect. The script also prepares
-Brave's `brave-privacy.json` policy file for the dotfiles privacy policies.
+Brave apply it. `02_vivaldi.sh` prepares Vivaldi's file after installing the
+browser; Vivaldi's custom interface is not expected to use
+`BrowserThemeColor`, so check `vivaldi://policy` after a palette change. The
+script also prepares Brave's `brave-privacy.json` policy file for the
+dotfiles privacy policies.
 
 KDE Connect pairing and plugins are manual. Its package can enable its
 firewall service in the default and home zones and persist runtime firewall
