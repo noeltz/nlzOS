@@ -18,12 +18,22 @@
   own settings and relies on its built-in ad and tracker blocker. Rejected:
   porting the Edge privacy policy set and force-installing uBlock Origin
   Lite from the Chrome Web Store.
-- 2026-12-12: `02_vivaldi.sh` prepares Vivaldi's `color.json` itself because
-  it runs after `02_browser_theme.sh`, which only sees already-installed
-  browsers; `02_browser_theme.sh` gained no Vivaldi line so a single module
-  owns the policy directory.
-- 2026-12-12: The signing key is imported from repo.vivaldi.com on every
-  run because Vivaldi rotates keys and old imported keys expire.
+- 2026-12-12: Vivaldi's `color.json` preparation was removed from
+  `02_vivaldi.sh` the same day it shipped: the Noctalia community template
+  README (tested on Vivaldi 8.2) confirms Vivaldi ignores Chromium's
+  `BrowserThemeColor` policy, so the file was inert. Dead code shipped by
+  commit `c1e8203` is deleted, not kept.
+- 2026-12-12: Live palette sync runs as an injected Vivaldi UI mod
+  (dotfiles-managed source). `07_vivaldi_mods.sh` installs the root-side
+  injector and a systemd **path unit** with `PathModified` on both
+  `window.html` (update wipes the injection) and the dotfiles staging JS
+  (chezmoi deploy/update triggers injection). A libzypp commit plugin would
+  also fit (`/usr/lib/zypp/plugins/commit/` exists with snapper), but its
+  invocation contract is unverified here; rejected in favor of known
+  systemd semantics.
+- 2026-12-12: The injector bakes the calling user's home path in at install
+  time (single desktop user by design) and backs up `window.html` once to
+  `window.html.nlzos-backup`.
 
 ## Risks
 
@@ -31,21 +41,30 @@
   installer's `zypper refresh` stage runs with `check=True`, so a broken
   `vivaldi` repository can stop later installer runs. Workaround: rerun
   later, or `zypper mr -d vivaldi` temporarily.
-- Unverified before VM test: that Vivaldi reads
-  `/etc/opt/vivaldi/policies/managed` on openSUSE (third-party reports
-  conflict with `/etc/chromium`), the auto-added repository's exact alias,
-  RPM dependency resolution on Tumbleweed, and whether Vivaldi honors
-  `--refresh-platform-policy` or applies `BrowserThemeColor` at all.
-  Settled by `vivaldi://policy` on the disposable VM.
+- The mod depends on Vivaldi-private mechanics: the
+  `chrome://vivaldi-data/css-mods/css` endpoint serving fresh file content
+  and the `BROWSER_COLOR_*`/`THEMES_USER` storage keys on 8.3. Neither was
+  spike-tested before implementation; the owner validates live on the host.
+  The mod fails safe (no writes when anything is missing), so a mismatch
+  means silent no-sync; fix cost is a constant update in dotfiles.
+- The staged JS is user-writable and root copies it into a privileged
+  browser-UI context: any process running as the desktop user can change
+  what every Vivaldi window executes. This equals the trust already placed
+  in the user account; documented, not hardened.
+- `07_vivaldi_mods.sh` runs before the dotfiles stage on first install, so
+  the staging JS is absent then; the path unit covers it when chezmoi lands
+  the file. If dotfiles are never applied, the injector no-ops forever.
 - Existing systems keep Edge until removed manually
   (`zypper removerepo microsoft-edge; zypper rm microsoft-edge-stable`);
   the installer never cleans foreign state by design.
 
 ## Deferred
 
+- Remove the one-time manual setup (experiments toggle + mods folder
+  picker) by pre-seeding the corresponding `Preferences` keys while
+  Vivaldi is closed, once the key names are identified.
 - If Vivaldi's built-in blocker proves insufficient, revisit managed
   policies (Chromium privacy subset, extension force-install) in
   `02_vivaldi.sh`.
-- Verify the policy directory and `BrowserThemeColor` behavior on the
-  disposable VM and correct README wording in both repos if Vivaldi
-  ignores the palette color.
+- Re-validate injector anchors and storage keys after each Vivaldi major
+  release.

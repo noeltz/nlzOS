@@ -224,7 +224,8 @@ initial `zypper dup` on later runs.
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
 `02_browser_theme.sh`, `02_vivaldi.sh`, `03_desktop.sh`,
-`04_xdg_user_dirs.sh`, `05_opencode.sh`, and `06_services.sh`.
+`04_xdg_user_dirs.sh`, `05_opencode.sh`, `06_services.sh`, and
+`07_vivaldi_mods.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -419,13 +420,19 @@ repository enabled, so `zypper dup` keeps the browser current. Vivaldi is
 not managed by policy; configure it in its own settings, which include
 the built-in ad and tracker blocker.
 
+Vivaldi does not support the Chromium `BrowserThemeColor` policy, so its
+palette sync runs as a UI mod instead. `07_vivaldi_mods.sh` installs
+`/usr/local/lib/nlzos/vivaldi-inject.sh`, which copies the dotfiles-managed
+mod into Vivaldi's resources and patches `window.html`, and a systemd path
+unit that re-applies the injection after Vivaldi updates or chezmoi
+changes. The one-time browser setup and the palette mechanics are
+documented in the dotfiles README.
+
 `02_browser_theme.sh` creates a `color.json` policy file for each installed
 Chromium-family browser and gives it to the desktop user, so the dotfiles can
 rewrite it from the Noctalia palette without elevation. Chromium, Chrome, and
-Brave apply it. `02_vivaldi.sh` prepares Vivaldi's file after installing the
-browser; Vivaldi's custom interface is not expected to use
-`BrowserThemeColor`, so check `vivaldi://policy` after a palette change. The
-script also prepares Brave's `brave-privacy.json` policy file for the
+Brave apply it; Vivaldi ignores the policy and is covered by the mod above.
+The script also prepares Brave's `brave-privacy.json` policy file for the
 dotfiles privacy policies.
 
 KDE Connect pairing and plugins are manual. Its package can enable its

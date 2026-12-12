@@ -33,25 +33,6 @@ at_least() {
     [[ $(printf '%s\n%s\n' "$1" "$2" | sort -V | tail -n 1) == "$1" ]]
 }
 
-# The desktop user rewrites the palette color, so the file is handed over
-# once here; this module runs after 02_browser_theme.sh, which only prepares
-# browsers that are already installed.
-prepare_policy() {
-    local user=${SUDO_USER:-} dir=/etc/opt/vivaldi/policies/managed
-    if [[ -z $user ]]; then
-        printf 'Vivaldi: no invoking user; palette policy file not prepared.\n'
-        return 0
-    fi
-    install -d -m 0755 -- "$dir"
-    if [[ -e $dir/color.json ]]; then
-        return 0
-    fi
-    printf '{}\n' > "$dir/color.json"
-    chown "$user:" -- "$dir/color.json"
-    chmod 0644 -- "$dir/color.json"
-    printf 'Prepared %s\n' "$dir/color.json"
-}
-
 # The download page lists every platform build; take the matching RPM link
 # so the version always reflects what Vivaldi currently ships as stable.
 download_page=https://vivaldi.com/download/
@@ -66,7 +47,6 @@ version=${version%-1.$arch.rpm}
 target=$version-1
 
 if current=$(installed_version) && at_least "$current" "$target"; then
-    prepare_policy
     printf 'Vivaldi %s already installed (latest %s).\n' "$current" "$version"
     exit 0
 fi
@@ -89,5 +69,4 @@ zypper --non-interactive install -- "$rpm_file"
 
 current=$(installed_version) || fail 'installation finished but vivaldi-stable is not installed.'
 [[ $current == "$target" ]] || fail "expected $target, found $current."
-prepare_policy
 printf 'Vivaldi %s installed; updates come from the vivaldi repository the package added.\n' "$version"
