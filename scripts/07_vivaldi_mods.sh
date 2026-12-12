@@ -38,6 +38,86 @@ inject=/usr/local/lib/nlzos/vivaldi-inject.sh
 install -d -m 0755 -o "$uid" -g "$gid" -- "$mods"
 install -d -m 0755 -- /usr/local/lib/nlzos
 
+# Pre-seed the two Vivaldi settings the palette mod needs, so a fresh system
+# needs no manual vivaldi://experiments toggle and no folder picker: the
+# CSS-modification experiment goes into Local State, the mods folder into
+# each profile's Preferences. Vivaldi rewrites Preferences on exit, so this
+# is skipped while it runs. Verified on Vivaldi 8.3.1: a profile seeded with
+# only these keys serves the CSS-mods file and live-themes on first start.
+if pgrep -u "$uid" -f 'vivaldi-bin' >/dev/null 2>&1; then
+    message 'Vivaldi is running; skipped seeding the CSS-mod settings (quit it and rerun nlzOS, or set them manually).'
+else
+    install -d -m 0755 -o "$uid" -g "$gid" -- "$home/.config/vivaldi"
+    python3 - "$home" "$mods" <<'SEED'
+import json
+import os
+import sys
+
+home, mods = sys.argv[1], sys.argv[2]
+base = os.path.join(home, ".config", "vivaldi")
+uid = os.stat(home).st_uid
+gid = os.stat(home).st_gid
+
+
+def load(path):
+    if not os.path.exists(path):
+        return {}
+    with open(path, encoding="utf-8") as handle:
+        return json.load(handle)
+
+
+def write(path, data):
+    directory = os.path.dirname(path)
+    os.makedirs(directory, exist_ok=True)
+    os.chown(directory, uid, gid)
+    tmp = path + ".nlzos-tmp"
+    with open(tmp, "w", encoding="utf-8") as handle:
+        json.dump(data, handle)
+    os.chmod(tmp, 0o600)
+    os.chown(tmp, uid, gid)
+    os.replace(tmp, path)
+    print("seeded " + path)
+
+
+def enable_experiment(state):
+    experiments = state.get("enabled_labs_experiments")
+    experiments = experiments if isinstance(experiments, list) else []
+    if "vivaldi-css-mods@1" in experiments:
+        return False
+    experiments.append("vivaldi-css-mods@1")
+    state["enabled_labs_experiments"] = experiments
+    return True
+
+
+def set_mods_directory(prefs):
+    appearance = prefs.setdefault("vivaldi", {}).setdefault("appearance", {})
+    if appearance.get("css_ui_mods_directory") == mods:
+        return False
+    appearance["css_ui_mods_directory"] = mods
+    return True
+
+
+state_path = os.path.join(base, "Local State")
+state = load(state_path)
+if enable_experiment(state):
+    write(state_path, state)
+
+profiles = [os.path.join(base, "Default")]
+if os.path.isdir(base):
+    for name in sorted(os.listdir(base)):
+        if name.startswith("Profile ") and os.path.isdir(os.path.join(base, name)):
+            profiles.append(os.path.join(base, name))
+
+for profile in profiles:
+    prefs_path = os.path.join(profile, "Preferences")
+    prefs = load(prefs_path)
+    if set_mods_directory(prefs):
+        write(prefs_path, prefs)
+
+print("Vivaldi CSS-mod settings seeded for " + str(len(profiles)) + " profile(s).")
+SEED
+fi
+
 cat > "$inject" <<'GENERATED'
 #!/bin/bash
 set -euo pipefail

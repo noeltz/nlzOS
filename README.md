@@ -425,8 +425,13 @@ palette sync runs as a UI mod instead. `07_vivaldi_mods.sh` installs
 `/usr/local/lib/nlzos/vivaldi-inject.sh`, which copies the dotfiles-managed
 mod into Vivaldi's resources and patches `window.html`, and a systemd path
 unit that re-applies the injection after Vivaldi updates or chezmoi
-changes. The one-time browser setup and the palette mechanics are
-documented in the dotfiles README.
+changes. It also seeds the two settings the mod needs while Vivaldi is not
+running: the `vivaldi-css-mods` experiment in `Local State` and the
+`vivaldi.appearance.css_ui_mods_directory` preference in every profile, so
+first start works without the manual experiments toggle and folder picker
+(seeded profiles verified on Vivaldi 8.3.1). Seeding and injection are
+skipped when no non-root sudo caller exists or Vivaldi is running. The
+palette mechanics are documented in the dotfiles README.
 
 `02_browser_theme.sh` creates a `color.json` policy file for each installed
 Chromium-family browser and gives it to the desktop user, so the dotfiles can

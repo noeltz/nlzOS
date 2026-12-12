@@ -31,6 +31,15 @@
   also fit (`/usr/lib/zypp/plugins/commit/` exists with snapper), but its
   invocation contract is unverified here; rejected in favor of known
   systemd semantics.
+- 2026-12-12: The two settings the palette mod needs are seeded by
+  `07_vivaldi_mods.sh` instead of manual UI steps: the CSS-mods experiment
+  is `enabled_labs_experiments: ["vivaldi-css-mods@1"]` in
+  `~/.config/vivaldi/Local State`, and the folder is
+  `vivaldi.appearance.css_ui_mods_directory` in each profile's
+  `Preferences`. A clean profile seeded with only these two values serves
+  the CSS-mods file and live-themes on first start (verified on 8.3.1).
+  Seeding merges JSON and is idempotent; it is skipped while Vivaldi runs
+  because the browser rewrites Preferences on exit.
 - 2026-12-12: The injector bakes the calling user's home path in at install
   time (single desktop user by design) and backs up `window.html` once to
   `window.html.nlzos-backup`.
