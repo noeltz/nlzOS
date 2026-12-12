@@ -41,12 +41,11 @@
   installer's `zypper refresh` stage runs with `check=True`, so a broken
   `vivaldi` repository can stop later installer runs. Workaround: rerun
   later, or `zypper mr -d vivaldi` temporarily.
-- The mod depends on Vivaldi-private mechanics: the
-  `chrome://vivaldi-data/css-mods/css` endpoint serving fresh file content
-  and the `BROWSER_COLOR_*`/`THEMES_USER` storage keys on 8.3. Neither was
-  spike-tested before implementation; the owner validates live on the host.
-  The mod fails safe (no writes when anything is missing), so a mismatch
-  means silent no-sync; fix cost is a constant update in dotfiles.
+- The mod depends on Vivaldi-private mechanics, all measured live on
+  8.3.1 during debugging: `themePrivate.import` repaints, the CSS-mods
+  link transport is fresh, `chrome.storage` and `prefs.set` do not repaint.
+  A future major can still change these; the mod fails safe (no imports on
+  any error) and exposes `window.__nlzosTheme` for diagnosis.
 - The staged JS is user-writable and root copies it into a privileged
   browser-UI context: any process running as the desktop user can change
   what every Vivaldi window executes. This equals the trust already placed
@@ -60,9 +59,10 @@
 
 ## Deferred
 
-- Remove the one-time manual setup (experiments toggle + mods folder
-  picker) by pre-seeding the corresponding `Preferences` keys while
-  Vivaldi is closed, once the key names are identified.
+- Remove the one-time manual setup by pre-seeding
+  `vivaldi.appearance.css_ui_mods_directory` (key observed on this install)
+  and the experiments flag (key still unidentified) in `Preferences` while
+  Vivaldi is closed.
 - If Vivaldi's built-in blocker proves insufficient, revisit managed
   policies (Chromium privacy subset, extension force-install) in
   `02_vivaldi.sh`.

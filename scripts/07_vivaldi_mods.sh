@@ -62,7 +62,9 @@ if ! cmp -s "$staging/$mod" "$resources/$mod"; then
     install -D -m 0644 -- "$staging/$mod" "$resources/$mod"
     printf 'vivaldi-inject: updated %s.\n' "$resources/$mod"
 fi
-if grep -q "$mod" -- "$window"; then
+# Match the script tag itself: Vivaldi's unpatched window.html already
+# links chrome://vivaldi-data/css-mods/css, so a bare filename test passes.
+if grep -q "<script src=\"$mod\"" -- "$window"; then
     exit 0
 fi
 if ! grep -q '</body>' -- "$window"; then
