@@ -40,6 +40,14 @@
   the CSS-mods file and live-themes on first start (verified on 8.3.1).
   Seeding merges JSON and is idempotent; it is skipped while Vivaldi runs
   because the browser rewrites Preferences on exit.
+- 2026-12-12: Start Page presets (search-only NTP, Google default) follow
+  the same seeding block, written only when the key is absent so reruns
+  preserve user changes. The speed dial grid has no pref and is hidden by
+  the dotfiles CSS mod (`nlzos-ntp.css`). Google is seeded by the mod at
+  first start (engine GUIDs are per profile; the prefs default data was
+  measured ineffective). Verified end-to-end on a fresh seeded profile:
+  Start Page shows only the search field, `vivaldi.searchEngines` reports
+  Google for the browser and the Start Page field.
 - 2026-12-12: The injector bakes the calling user's home path in at install
   time (single desktop user by design) and backs up `window.html` once to
   `window.html.nlzos-backup`.

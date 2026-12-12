@@ -38,12 +38,13 @@ inject=/usr/local/lib/nlzos/vivaldi-inject.sh
 install -d -m 0755 -o "$uid" -g "$gid" -- "$mods"
 install -d -m 0755 -- /usr/local/lib/nlzos
 
-# Pre-seed the two Vivaldi settings the palette mod needs, so a fresh system
-# needs no manual vivaldi://experiments toggle and no folder picker: the
-# CSS-modification experiment goes into Local State, the mods folder into
-# each profile's Preferences. Vivaldi rewrites Preferences on exit, so this
-# is skipped while it runs. Verified on Vivaldi 8.3.1: a profile seeded with
-# only these keys serves the CSS-mods file and live-themes on first start.
+# Pre-seed the Vivaldi settings the palette mod and the predefined Start Page
+# need, so a fresh system needs no manual UI steps: the CSS-modification
+# experiment goes into Local State; the mods folder and Start Page defaults
+# (search field only) go into each profile's Preferences. Vivaldi rewrites
+# Preferences on exit, so this is skipped while it runs. Verified on Vivaldi
+# 8.3.1: a profile seeded with only these keys serves the CSS-mods file,
+# live-themes on first start, and shows a search-only Start Page.
 if pgrep -u "$uid" -f 'vivaldi-bin' >/dev/null 2>&1; then
     message 'Vivaldi is running; skipped seeding the CSS-mod settings (quit it and rerun nlzOS, or set them manually).'
 else
@@ -97,6 +98,33 @@ def set_mods_directory(prefs):
     return True
 
 
+def apply_profile_defaults(prefs):
+    # Predefined Start Page: search field only. Values are written only when
+    # absent so reruns preserve user changes. Widgets and add buttons have
+    # preferences; the speed dial grid has none and is hidden by the
+    # nlzos-ntp.css mod from the dotfiles.
+    changed = set_mods_directory(prefs)
+    vivaldi = prefs.setdefault("vivaldi", {})
+
+    dashboard = vivaldi.setdefault("dashboard", {})
+    if "widgets" not in dashboard:
+        dashboard["widgets"] = []
+        changed = True
+
+    startpage = vivaldi.setdefault("startpage", {})
+    for key, value in (("navigation", 2), ("navigation_shorcuts", False)):
+        if key not in startpage:
+            startpage[key] = value
+            changed = True
+
+    speed_dial = startpage.setdefault("speed_dial", {})
+    for key, value in (("display_search", True), ("add_button_visible", False)):
+        if key not in speed_dial:
+            speed_dial[key] = value
+            changed = True
+    return changed
+
+
 state_path = os.path.join(base, "Local State")
 state = load(state_path)
 if enable_experiment(state):
@@ -111,7 +139,7 @@ if os.path.isdir(base):
 for profile in profiles:
     prefs_path = os.path.join(profile, "Preferences")
     prefs = load(prefs_path)
-    if set_mods_directory(prefs):
+    if apply_profile_defaults(prefs):
         write(prefs_path, prefs)
 
 print("Vivaldi CSS-mod settings seeded for " + str(len(profiles)) + " profile(s).")

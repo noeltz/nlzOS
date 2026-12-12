@@ -429,9 +429,14 @@ changes. It also seeds the two settings the mod needs while Vivaldi is not
 running: the `vivaldi-css-mods` experiment in `Local State` and the
 `vivaldi.appearance.css_ui_mods_directory` preference in every profile, so
 first start works without the manual experiments toggle and folder picker
-(seeded profiles verified on Vivaldi 8.3.1). Seeding and injection are
-skipped when no non-root sudo caller exists or Vivaldi is running. The
-palette mechanics are documented in the dotfiles README.
+(seeded profiles verified on Vivaldi 8.3.1). It additionally presets a
+search-only Start Page: widgets, navigation shortcuts and add buttons off
+(values written only when absent), with the speed dial grid hidden by the
+dotfiles CSS mod. The Google default search engine is set once by the
+injected mod on first start because search-engine GUIDs are per profile.
+Seeding and injection are skipped when no non-root sudo caller exists or
+Vivaldi is running. The palette mechanics are documented in the dotfiles
+README.
 
 `02_browser_theme.sh` creates a `color.json` policy file for each installed
 Chromium-family browser and gives it to the desktop user, so the dotfiles can
