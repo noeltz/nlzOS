@@ -3,6 +3,10 @@
 Post-installation setup for a fresh, minimal openSUSE Tumbleweed or Slowroll
 system.
 
+**Goal:** one run turns a fresh minimal install into its author's complete,
+consistently themed daily-driver desktop; this is a personal system published
+as-is, with no support promise.
+
 nlzOS prepares the system, reconciles repositories, installs missing profile
 packages, runs configured shell scripts, installs user Flatpak apps, and
 applies user dotfiles. It has no versions: `main` is always the current
