@@ -18,7 +18,7 @@ if [[ -z $user ]]; then
 fi
 
 prepare() {
-    local binary=$1 dir=$2 file=$3
+    local binary=$1 dir=$2 file=$3 initial=${4:-'{}'}
     if ! command -v "$binary" >/dev/null 2>&1; then
         return 0
     fi
@@ -26,7 +26,7 @@ prepare() {
     if [[ -e $dir/$file ]]; then
         return 0
     fi
-    printf '{}\n' > "$dir/$file"
+    printf '%s\n' "$initial" > "$dir/$file"
     chown "$user:" -- "$dir/$file"
     chmod 0644 -- "$dir/$file"
     printf 'Prepared %s\n' "$dir/$file"
@@ -41,4 +41,16 @@ prepare brave-origin /etc/brave/policies/managed color.json
 prepare brave /etc/brave/policies/managed brave-privacy.json
 prepare brave-origin /etc/brave/policies/managed brave-privacy.json
 
-echo 'Browser theme: policy files in place; the dotfiles write the palette color and Brave privacy policies.'
+if command -v brave-origin >/dev/null 2>&1; then
+    assets=$(dirname -- "${BASH_SOURCE[0]}")/brave-newtab
+    extension_id=fnhmbcmjpfddnnopjafonnhegknhlckd
+    extension_dir=/usr/share/nlzos/brave-newtab
+    policy_dir=/etc/brave/policies/managed
+    install -d -m 0755 "$extension_dir"
+    install -m 0644 -- "$assets/newtab.crx" "$assets/updates.xml" "$extension_dir/"
+    install -m 0644 -- "$assets/install-policy.json" "$policy_dir/nlzos-newtab.json"
+    prepare brave-origin "$policy_dir" nlzos-newtab-color.json \
+        "{\"3rdparty\":{\"extensions\":{\"$extension_id\":{}}}}"
+fi
+
+echo 'Browser theme: policies and Brave Origin new-tab extension prepared.'
