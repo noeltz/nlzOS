@@ -282,7 +282,7 @@ The default dotfiles source deploys all public CLI and desktop
 configuration, including Noctalia's left bar and QtEngine template, even on
 CLI-only runs. Package profiles still control which packages the installer
 installs; deploying configuration does not install or activate desktop apps.
-`NLZOS_DOTFILES_PROFILE=bootstrap` excludes private targets.
+`DOTFILES_PROFILE=bootstrap` excludes opinionated personal files and hooks.
 
 Only use a repository you trust: chezmoi templates and scripts can run as
 your user. The installer fetches the latest default branch, not a local
@@ -296,10 +296,11 @@ and chezmoi state are temporary; the binary stays installed. To connect
 later, run `chezmoi init https://github.com/noeltz/dotfiles.git` as your
 regular user.
 
-Private `nlzos-personal` targets require ordinary, non-bootstrap chezmoi use
-and explicit opt-in: run `chezmoi edit-config` and set `nlzosPersonal = true`
-in the `[data]` table. Bootstrap excludes those targets even if the setting
-is present. Review `chezmoi diff` before running `chezmoi apply`.
+Personal workflows require ordinary, non-bootstrap chezmoi use and explicit
+opt-in: run `chezmoi edit-config` and set `personal = true` in the `[data]`
+table. Bootstrap excludes those files and hooks even if the setting is
+present. Review `chezmoi diff` before running `chezmoi apply`. Re-running the
+installer leaves an existing chezmoi connection and configuration alone.
 
 The desktop profile supplies DejaVu fonts. Bootstrap does not install
 Nerdwand Mono; dotfiles that request it may use a fallback unless it is

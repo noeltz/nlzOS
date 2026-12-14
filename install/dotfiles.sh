@@ -9,7 +9,7 @@ if [[ -d $source_dir ]]; then
     exit 0
 fi
 
-export NLZOS_DOTFILES_PROFILE=bootstrap
+export DOTFILES_PROFILE=bootstrap
 
 tmp=$(mktemp -d)
 trap 'rm -rf -- "$tmp"' EXIT
