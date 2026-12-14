@@ -1,0 +1,50 @@
+body {
+  margin: 0;
+  color: CanvasText;
+  font: 1rem system-ui, sans-serif;
+}
+
+main {
+  width: min(36rem, calc(100% - 2rem));
+  margin: 0 auto;
+  padding-top: 30vh;
+}
+
+form {
+  display: flex;
+  align-items: center;
+  background: Canvas;
+  border: 1px solid color-mix(in srgb, CanvasText 20%, Canvas);
+  border-radius: 2rem;
+}
+
+input,
+button {
+  color: CanvasText;
+  background: transparent;
+  font: inherit;
+  border: 0;
+  border-radius: inherit;
+}
+
+input {
+  flex: 1;
+  min-width: 0;
+  padding: .8rem 1rem;
+}
+
+button {
+  display: grid;
+  place-items: center;
+  width: 2.75rem;
+  height: 2.75rem;
+  cursor: pointer;
+}
+
+[role='status'] {
+  color: CanvasText;
+  background: Canvas;
+  width: fit-content;
+  padding: .4rem .8rem;
+  border-radius: .5rem;
+}

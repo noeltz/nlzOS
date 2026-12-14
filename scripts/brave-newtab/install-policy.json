@@ -1,3 +1,4 @@
 {
-  "ExtensionInstallForcelist": ["fnhmbcmjpfddnnopjafonnhegknhlckd;file:///usr/share/nlzos/brave-newtab/updates.xml"]
+  "ExtensionInstallForcelist": ["fnhmbcmjpfddnnopjafonnhegknhlckd;file:///usr/share/nlzos/brave-newtab/updates.xml"],
+  "NTPFooterExtensionAttributionEnabled": false
 }

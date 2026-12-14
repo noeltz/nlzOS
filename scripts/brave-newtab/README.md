@@ -2,8 +2,11 @@
 
 `02_browser_theme.sh` installs `newtab.crx` and `updates.xml` under
 `/usr/share/nlzos/brave-newtab/`. Brave Origin installs the signed extension
-from that local update manifest. The extension requires only storage access;
-it has no hosts, network requests, or access to Brave's stock page.
+from that local update manifest. The page has a search box that calls Brave's
+configured default search engine through `chrome.search`, plus a background
+supplied through managed storage. It has no host permissions or access to
+Brave's stock page. The installer policy removes the browser-generated
+extension attribution from the new-tab footer.
 
 When changing the extension, bump the version in `extension/manifest.json`
 and `updates.xml` together. Repack a temporary copy of `extension/` using

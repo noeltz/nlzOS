@@ -5,7 +5,24 @@
     <meta name="color-scheme" content="light dark">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>New Tab</title>
+    <link rel="stylesheet" href="newtab.css">
     <script src="palette.js" defer></script>
+    <script src="search.js" defer></script>
   </head>
-  <body></body>
+  <body>
+    <main>
+      <form role="search">
+        <input type="search" name="query" aria-label="Search the web"
+               placeholder="Search the web" autocomplete="off" required>
+        <button type="submit" aria-label="Search">
+          <svg width="20" height="20" viewBox="0 0 24 24" fill="none"
+               stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5"/>
+            <path d="m16 16 4 4"/>
+          </svg>
+        </button>
+      </form>
+      <p role="status" hidden>Search failed. Try the address bar.</p>
+    </main>
+  </body>
 </html>
