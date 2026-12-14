@@ -302,10 +302,10 @@ table. Bootstrap excludes those files and hooks even if the setting is
 present. Review `chezmoi diff` before running `chezmoi apply`. Re-running the
 installer leaves an existing chezmoi connection and configuration alone.
 
-The desktop profile supplies DejaVu fonts. Bootstrap does not install
-Nerdwand Mono; dotfiles that request it may use a fallback unless it is
-installed separately. Applicable font-settings hooks only run where their
-prerequisites are met. Noctalia starts through the user's Niri autostart,
+The desktop profile supplies DejaVu fonts. The shared dotfiles font hook
+also makes Nerdwand Mono available to apps such as Noctalia and Kitty,
+including during bootstrap when its prerequisites are present. Apps may
+use a fallback if the font cannot be installed. Noctalia starts through the user's Niri autostart,
 not a system-wide service; if chezmoi is skipped, review your own Niri
 configuration for that autostart. See the
 [dotfiles README](https://github.com/noeltz/dotfiles#noctalia-desktop-defaults)

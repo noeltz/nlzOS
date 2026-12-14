@@ -24,7 +24,7 @@ packages = ["jq", "micro-editor", "ripgrep", "rsync"]
 [profiles.desktop]
 packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin",
-    "cava", "cups-pk-helper", "dejavu-fonts",
+    "cava", "cups-pk-helper", "curl", "dejavu-fonts", "fontconfig", "unzip",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
     "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "upower", "zsh",
