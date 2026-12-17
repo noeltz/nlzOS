@@ -16,8 +16,9 @@ The default desktop setup targets fresh minimal installations. Existing
 systems need manual review and migration, not automatic cleanup; see
 [Notes for existing setups](#notes-for-existing-setups).
 
-Related repositories: [dotfiles](https://github.com/noeltz/dotfiles) and
-[nlzOS-packages](https://github.com/noeltz/nlzOS-packages).
+Related repositories: [dotfiles](https://github.com/noeltz/dotfiles),
+[nlzOS-packages](https://github.com/noeltz/nlzOS-packages), and
+[nlzOS-cc](https://github.com/noeltz/nlzOS-cc).
 
 ## Quick start
 
