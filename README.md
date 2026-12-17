@@ -257,8 +257,8 @@ initial `zypper dup` on later runs.
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
 `02_browser_theme.sh`, `02_vivaldi.sh`, `03_desktop.sh`,
-`04_xdg_user_dirs.sh`, `05_opencode.sh`, `06_services.sh`, and
-`07_vivaldi_mods.sh`.
+`04_xdg_user_dirs.sh`, `05_opencode.sh`, `06_services.sh`,
+`07_vivaldi_mods.sh`, and `08_nlzos_cc.sh`.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -279,6 +279,13 @@ The bundled `05_opencode.sh` installs the OpenCode CLI for the non-root sudo
 caller when the `cli` profile is active. It skips the download when the
 installed version is current, runs the official installer without modifying
 shell configuration, and links the binary into `~/.local/bin`.
+
+The bundled `08_nlzos_cc.sh` installs nlzOS-cc for the non-root sudo caller on
+every run: it downloads the pinned nlzOS-cc revision, builds it with the host Go
+toolchain when one exists (otherwise a throwaway Go from go.dev, so the system
+gains no package), and runs the project's `scripts/install-dev.sh`. That writes
+`nlz` to `~/.local/bin` and seeds `~/.config/nlz/plugins`, so one installer pass
+leaves a working control centre.
 
 ### User applications
 
