@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 import pwd
 import re
+import stat
 import subprocess
 import sys
 import tomllib
@@ -201,7 +202,59 @@ def validate_repositories(repositories):
             raise ValueError(f"repository {alias!r} priority must be a positive 32-bit integer")
 
 
-def load_config(path):
+def caller_overlay():
+    """Return the profile override nlzOS-cc wrote for the sudo caller, if present.
+
+    Only an install run by sudo has a caller whose home to look in; a direct
+    root invocation has none. The file must be a regular file owned by that
+    caller and not writable by anyone else, because root merges it blindly.
+    """
+    if os.geteuid() != 0:
+        return None
+    user = os.environ.get("SUDO_USER")
+    if not user or user == "root":
+        return None
+    try:
+        account = pwd.getpwnam(user)
+    except KeyError:
+        raise ValueError(f"SUDO_USER {user!r} is not a local account")
+
+    path = Path(account.pw_dir) / ".config" / "nlzOS" / "config.toml"
+    try:
+        info = path.lstat()
+    except FileNotFoundError:
+        return None
+    if not stat.S_ISREG(info.st_mode):
+        raise ValueError(f"profile override {path} must be a regular file, not a symlink or directory")
+    if info.st_uid != account.pw_uid:
+        raise ValueError(f"profile override {path} must be owned by {user}")
+    if info.st_mode & 0o022:
+        raise ValueError(f"profile override {path} must not be group- or world-writable")
+    return path
+
+
+def load_profile_override(path, profiles):
+    """Read the only key the override may set, and return its profile list."""
+    with path.open("rb") as file:
+        overlay = tomllib.load(file)
+    extra = set(overlay) - {"default_profiles"}
+    if extra:
+        raise ValueError(f"{path} may only set default_profiles, found {', '.join(sorted(extra))}")
+
+    defaults = overlay.get("default_profiles")
+    if not string_list(defaults) or not defaults:
+        raise ValueError(f"{path} must set default_profiles to a non-empty list of profile names")
+    for name in defaults:
+        if name not in profiles:
+            raise ValueError(f"{path} references unknown profile {name!r}")
+        if profiles[name].get("detection"):
+            raise ValueError(f"{path} must not select detected profile {name!r}")
+    if "base" not in defaults:
+        raise ValueError(f"{path} must keep the base profile selected")
+    return defaults
+
+
+def load_config(path, override_path=None):
     with path.open("rb") as file:
         config = tomllib.load(file)
 
@@ -234,6 +287,9 @@ def load_config(path):
     for name in defaults:
         if name not in profiles:
             raise ValueError(f"default_profiles references unknown profile {name!r}")
+
+    if override_path is not None:
+        defaults = load_profile_override(override_path, profiles)
 
     usb_ids = config.get("fingerprint_usb_ids", [])
     if not string_list(usb_ids) or any(not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", item) for item in usb_ids):
@@ -605,7 +661,8 @@ def apply_user_dotfiles(active_profiles, dotfiles_repo):
 
 def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
-    parser.add_argument("--config", type=Path, default=DEFAULT_CONFIG)
+    parser.add_argument("--config", type=Path,
+                        help="configuration file (default: bundled config.toml plus the caller's profile override)")
     args = parser.parse_args()
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
@@ -672,12 +729,16 @@ def main():
 
     heading("Configuration")
     try:
-        path = args.config.resolve()
-        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(path)
+        path = (args.config or DEFAULT_CONFIG).resolve()
+        overrides = caller_overlay()
+        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(
+            path, overrides)
     except (OSError, ValueError, RuntimeError) as error:
-        return stopped("Configuration", f"could not load {args.config}: {error}", 2)
+        return stopped("Configuration", f"could not load {args.config or DEFAULT_CONFIG}: {error}", 2)
 
     message(console, "OK", f"Configuration loaded: {path}", "green")
+    if overrides:
+        message(console, "OK", f"Profile override: {overrides}", "green")
     message(console, "PATH", f"Script directory: {script_directory}")
     heading("Repositories")
     summary["Repositories"] = "No changes confirmed"

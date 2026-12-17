@@ -57,7 +57,7 @@ sudo ./install/install.sh --config /path/to/config.toml
 | Distribution upgrade | Runs `zypper dup --no-force-resolution`; exit status 102 is accepted. |
 | Runtime packages | Installs missing runtime dependencies from official Tumbleweed or Slowroll OSS and Update repositories. |
 | Reboot check | Asks Zypper whether a reboot is recommended. |
-| Configuration | Loads and validates the TOML file. |
+| Configuration | Loads and validates the TOML file, merging the sudo caller's profile override when no `--config` is given. |
 | Repositories | Adds or updates configured repositories; refuses alias, URL, or GPG mismatches without changing sources. |
 | Hardware and profiles | Detects virtual machines, laptop chassis, and fingerprint readers, then activates matching profiles. |
 | Desktop preflight | Runs the bundled desktop script read-only before desktop packages, when applicable. |
@@ -95,7 +95,8 @@ does not exist.
 
 `development`, `gaming`, and `virtualization` are available but not active
 by default. Activate one by adding its name to `default_profiles` in a copy
-of `config.toml` and installing with `--config`.
+of `config.toml` and installing with `--config`, or pick it in the
+`nlzOS Profiles` entry of `nlzOS-cc`.
 
 - `development` requests `git` and `ShellCheck`. Docker and Zed are not
   included.
@@ -105,6 +106,33 @@ of `config.toml` and installing with `--config`.
 - `virtualization` is for the host and requests `libvirt`, its QEMU driver,
   and `virt-manager` without installer-managed services, networks, or
   groups.
+
+### Profile override
+
+The `nlzOS Profiles` entry in `nlzOS-cc` (the
+[ControlCenter](https://github.com/noeltz/nlzOS-cc)) lists every profile
+without hardware detection and writes the selected names to
+`~/.config/nlzOS/config.toml` in the sudo caller's home:
+
+```toml
+default_profiles = ["base", "desktop", "cli"]
+```
+
+The installer merges only that key over whichever configuration it loads, the
+bundled one or one named with `--config`: the selection is the caller's choice,
+not part of the configuration. Profiles with `detection` are never written
+there: they activate themselves.
+
+The installer refuses an override that is not a regular file (symlinks
+included), is not owned by the sudo caller, is group- or world-writable, sets
+any key other than `default_profiles`, names an unknown or detected profile, or
+omits `base`. `nlzOS-cc` applies the same rules before writing. A direct root shell
+has no `SUDO_USER`, so it reads no override.
+
+Applying a selection runs this same `install.sh`. Deselecting a profile does
+not remove packages: after a successful run, the ControlCenter offers to
+remove the packages that only the deselected profiles requested, through an
+interactive `zypper remove`. Review its proposal before confirming.
 
 ### Base-only run
 

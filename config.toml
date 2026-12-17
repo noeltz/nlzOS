@@ -1,5 +1,7 @@
 script_directory = "scripts"
 dotfiles_repo = "https://github.com/noeltz/dotfiles.git"
+# Fallback only: nlzOS-cc writes the sudo caller's ~/.config/nlzOS/config.toml
+# and the installer merges its default_profiles over this key.
 default_profiles = ["base", "desktop", "cli"]
 
 [flatpak]
