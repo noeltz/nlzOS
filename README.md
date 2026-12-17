@@ -281,9 +281,9 @@ installed version is current, runs the official installer without modifying
 shell configuration, and links the binary into `~/.local/bin`.
 
 The bundled `08_nlzos_cc.sh` installs nlzOS-cc for the non-root sudo caller on
-every run: it downloads the pinned nlzOS-cc revision, builds it with the host Go
-toolchain when one exists (otherwise a throwaway Go from go.dev, so the system
-gains no package), and runs the project's `scripts/install-dev.sh`. That writes
+every run: it downloads nlzOS-cc `main`, builds it with the host Go toolchain
+when one exists (otherwise the current Go from go.dev, so the system gains no
+package), and runs the project's `scripts/install-dev.sh`. That writes
 `nlz` to `~/.local/bin` and seeds `~/.config/nlz/plugins`, so one installer pass
 leaves a working control centre.
 

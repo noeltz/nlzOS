@@ -18,15 +18,12 @@ fail() {
     exit 1
 }
 
-# Pinned so a fresh host builds the revision the installer was tested with.
-commit=f546c91e51141782fe1fdf61d0ea3cebd84df3e8
-archive=https://codeload.github.com/noeltz/nlzOS-cc/tar.gz/$commit
-go_version=1.27.5
-go_archive=https://go.dev/dl/go$go_version.linux-amd64.tar.gz
+archive=https://codeload.github.com/noeltz/nlzOS-cc/tar.gz/refs/heads/main
+go_versions=https://go.dev/dl/?mode=json
 
 command -v curl >/dev/null 2>&1 || fail 'curl is required.'
 command -v tar >/dev/null 2>&1 || fail 'tar is required.'
-[[ $(uname -m) == x86_64 ]] || fail "the pinned Go toolchain has no $(uname -m) build."
+[[ $(uname -m) == x86_64 ]] || fail "the fallback Go toolchain has no $(uname -m) build."
 
 # A root-run installer may carry root's XDG_CONFIG_HOME; the plugins belong to
 # the caller, so pin the location the same way 04_xdg_user_dirs.sh does.
@@ -51,8 +48,13 @@ go=go
 if command -v go >/dev/null 2>&1; then
     printf 'nlzOS-cc: building with %s\n' "$(go version)"
 else
+    go_version=$(curl -fsSL --proto '=https' --tlsv1.2 "$go_versions" |
+        sed -n 's/.*"version": *"go\([0-9][0-9.]*\)".*/\1/p' | head -n 1) ||
+        fail 'could not determine the current Go version.'
+    [[ -n $go_version ]] || fail 'could not determine the current Go version.'
     printf 'nlzOS-cc: no Go toolchain found; downloading go%s\n' "$go_version"
-    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/go.tar.gz" "$go_archive" ||
+    curl -fsSL --proto '=https' --tlsv1.2 -o "$tmp/go.tar.gz" \
+        "https://go.dev/dl/go$go_version.linux-amd64.tar.gz" ||
         fail 'could not download the Go toolchain.'
     mkdir "$tmp/go"
     tar -xzf "$tmp/go.tar.gz" -C "$tmp/go" --strip-components=1 --no-same-owner ||
