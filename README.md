@@ -216,6 +216,42 @@ The bundled `kvm` profile installs `qemu-guest-agent` in KVM guests; the
 host must expose the guest-agent channel for it to be useful. No laptop or
 fingerprint packages are selected by default.
 
+### Machine-readable configuration
+
+`install/main.py --describe` prints the validated configuration as one JSON
+document and exits, so tools do not have to parse `config.toml` themselves:
+
+```bash
+python3 -B install/main.py --describe
+```
+
+Trimmed example, with keys sorted:
+
+```json
+{
+  "default_profiles": ["base", "desktop", "cli"],
+  "profiles": {
+    "base": {"detection": "", "packages": ["jq"]},
+    "kvm": {"detection": "kvm", "packages": ["qemu-guest-agent"]}
+  },
+  "schema": 1
+}
+```
+
+The mode is read-only and unprivileged: it needs no root, no `SUDO_USER`,
+no TTY, no Zypper, and no Rich, and uses only the Python standard library.
+It validates the bundled `config.toml` or the file named with `--config`
+through the same loader the installer uses, and it never reads the caller's
+`~/.config/nlzOS/config.toml` profile override. `detection` is the raw
+configured string or an empty string, so each consumer derives which
+profiles are selectable and which activate themselves. Invalid or
+unreadable configuration prints `nlzOS: ...` on stderr and exits 2, with
+nothing on stdout.
+
+`nlzOS-cc` reads this document instead of re-implementing the configuration
+schema, so the format is a cross-repo contract with nlzOS-cc and both
+repositories are published together.
+
 ### Repositories
 
 The bundled configuration adds the `nlzOS-packages` community OBS

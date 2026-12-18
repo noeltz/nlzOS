@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import nullcontext
+import json
 import os
 from pathlib import Path
 import pwd
@@ -12,15 +13,6 @@ import sys
 import tomllib
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
-
-try:
-    from rich.console import Console
-    from rich import box
-    from rich.panel import Panel
-    from rich.table import Table
-    from rich.text import Text
-except ImportError as error:
-    sys.exit(f"nlzOS: Could not start Rich from the openSUSE runtime: {error}")
 
 
 ZYPPER = "/usr/bin/zypper"
@@ -51,6 +43,19 @@ BASE_REPOSITORY = re.compile(
     r")/?"
 )
 REPOSITORY_VARIANT = re.compile(r"\$(?:opensuse_variant(?![A-Za-z0-9_])|\{opensuse_variant\})")
+
+
+def load_rich():
+    """Import Rich when a console is created, so --describe runs without it."""
+    global box, Console, Panel, Table, Text
+    try:
+        from rich.console import Console
+        from rich import box
+        from rich.panel import Panel
+        from rich.table import Table
+        from rich.text import Text
+    except ImportError as error:
+        sys.exit(f"nlzOS: Could not start Rich from the openSUSE runtime: {error}")
 
 
 def message(console, label, detail, style="cyan"):
@@ -659,11 +664,39 @@ def apply_user_dotfiles(active_profiles, dotfiles_repo):
     return result.stdout.strip()
 
 
+def describe_config(path):
+    """Return the schema version 1 document of a validated configuration.
+
+    The caller's profile override is deliberately not read; its consumer owns it.
+    """
+    _, _, profiles, defaults, _, _, _ = load_config(path, None)
+    return {
+        "schema": 1,
+        "default_profiles": list(defaults),
+        "profiles": {
+            name: {"packages": list(profile["packages"]), "detection": profile.get("detection", "")}
+            for name, profile in profiles.items()
+        },
+    }
+
+
 def main():
     parser = argparse.ArgumentParser(description="Load the nlzOS installer configuration.")
     parser.add_argument("--config", type=Path,
                         help="configuration file (default: bundled config.toml plus the caller's profile override)")
+    parser.add_argument("--describe", action="store_true",
+                        help="print the validated configuration as JSON and exit")
     args = parser.parse_args()
+    if args.describe:
+        try:
+            document = describe_config((args.config or DEFAULT_CONFIG).resolve())
+        except (OSError, ValueError, RuntimeError) as error:
+            print(f"nlzOS: {error}", file=sys.stderr)
+            return 2
+        print(json.dumps(document, indent=2, sort_keys=True))
+        return 0
+
+    load_rich()
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
