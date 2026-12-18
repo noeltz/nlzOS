@@ -21,14 +21,14 @@ enabled = true
 autorefresh = true
 
 [profiles.base]
-packages = ["jq", "micro-editor", "ripgrep", "rsync"]
+packages = ["jq", "micro-editor", "ripgrep", "rsync", "curl",]
 
 [profiles.desktop]
 packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin",
-    "cava", "cups-pk-helper", "curl", "dejavu-fonts", "fontconfig", "unzip",
+    "cava", "cups-pk-helper", "dejavu-fonts", "fontconfig", "unzip",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
-    "gsettings-desktop-schemas", "jq", "kf6-kimageformats", "libwayland-server0",
+    "gsettings-desktop-schemas", "kf6-kimageformats", "libwayland-server0",
     "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "upower", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xwayland-satellite",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
@@ -36,7 +36,7 @@ packages = [
     "partitionmanager", "kfind", "plasma6-systemmonitor", "usbmuxd", "avahi", "qt6-imageformats",
     "pdfarranger", "haruna", "yt-dlp", "mediainfo", "pavucontrol-qt",
     "kdeconnect-kde", "plasma6-print-manager", "skanpage",
-    "qt6ct", "kvantum-manager", "papirus-icon-theme", "nwg-look",
+    "qt6ct", "kvantum-manager", "papirus-icon-theme", "nwg-look", "nwg-displays",
     "flatpak", "firewall-config", "xdg-desktop-portal-gnome", "xdg-desktop-portal-kde6",
     "gnome-keyring", "gnome-keyring-pam", "pipewire", "pipewire-pulseaudio", "pipewire-alsa",
     "wireplumber", "alsa-ucm-conf", "ffmpeg-8", "gstreamer-plugins-base", "gstreamer-plugins-good",
@@ -47,7 +47,7 @@ packages = [
 packages = [
     "bat", "btop", "curl", "dust", "eza", "fastfetch", "fd", "fzf", "git", "less",
     "openssh-clients", "sheldon", "starship", "tealdeer",
-    "unzip", "zoxide", "zsh",
+    "unzip", "zoxide", "zsh", "gh",
 ]
 
 [profiles.development]
