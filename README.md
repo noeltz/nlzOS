@@ -330,13 +330,16 @@ has a chezmoi source directory or if the installer runs directly as root.
 Otherwise it overwrites the selected files without prompting. The checkout
 and chezmoi state are temporary; the binary stays installed. To connect
 later, run `chezmoi init https://github.com/noeltz/dotfiles.git` as your
-regular user.
+regular user. That only connects; review `chezmoi diff`, then run
+`chezmoi apply`. When it creates the chezmoi configuration, `chezmoi init`
+asks whether to enable personal workflows and defaults to no.
 
 Personal workflows require ordinary, non-bootstrap chezmoi use and explicit
-opt-in: run `chezmoi edit-config` and set `personal = true` in the `[data]`
-table. Bootstrap excludes those files and hooks even if the setting is
-present. Review `chezmoi diff` before running `chezmoi apply`. Re-running the
-installer leaves an existing chezmoi connection and configuration alone.
+opt-in: answer yes to that question, or run `chezmoi edit-config` and set
+`personal = true` in the `[data]` table. Bootstrap excludes those files and
+hooks even if the setting is present. Review `chezmoi diff` before running
+`chezmoi apply`. Re-running the installer leaves an existing chezmoi
+connection and configuration alone.
 
 The desktop profile supplies DejaVu fonts. The shared dotfiles font hook
 also makes Nerdwand Mono available to apps such as Noctalia and Kitty,
