@@ -831,7 +831,11 @@ def main():
     try:
         summary["User dotfiles"] = apply_user_dotfiles(active_profiles, dotfiles_repo)
         message(console, "RESULT", summary["User dotfiles"])
-    except (OSError, subprocess.CalledProcessError) as error:
+    except subprocess.CalledProcessError as error:
+        summary["User dotfiles"] = "Failed"
+        return stopped("User dotfiles",
+                       f"Dotfiles stage exited with status {error.returncode}. Review its output above.")
+    except OSError as error:
         summary["User dotfiles"] = "Failed"
         return stopped("User dotfiles", error)
 

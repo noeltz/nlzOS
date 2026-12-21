@@ -203,10 +203,9 @@ try:
         raise ValueError(f"PAM backup origin conflicts with current stack: {backup}")
     if check_only:
         sys.exit(0)
-    for package, version in (("greetd", "0.10.3"), ("gnome-keyring-pam", "51.1")):
-        actual = subprocess.check_output(["rpm", "-q", "--qf", "%{VERSION}", package], text=True)
-        if actual != version:
-            raise ValueError(f"unverified {package} version {actual}; expected {version}")
+    # Exact versions are not compared: Tumbleweed rolls, so the packaged PAM stack and the
+    # scriptlet text checked below are what the assumption rests on.
+    for package in ("greetd", "gnome-keyring-pam"):
         subprocess.run(["rpm", "-V", package], check=True)
     scripts = subprocess.check_output(["rpm", "-q", "--scripts", "gnome-keyring-pam"], text=True)
     if "--gnome_keyring-only_if=gdm,gdm-password,lxdm,lightdm,mdm,sddm" not in scripts:

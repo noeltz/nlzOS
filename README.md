@@ -522,10 +522,11 @@ README.
 Chromium-family browser and gives it to the desktop user, so the dotfiles can
 rewrite it from the Noctalia palette without elevation. Chromium, Chrome, and
 Brave apply it; Vivaldi ignores the policy and is covered by the mod above.
-The script also prepares Brave's `brave-privacy.json` policy file for the
-dotfiles privacy policies. For Brave Origin, it installs a local signed
-extension that replaces the stock new-tab page with a minimal search page. The
-root-owned `nlzos-newtab.json` forces installation; the user-writable
+The script also writes Brave's `brave-privacy.json` policy file itself,
+root-owned, so a dotfiles hook only asks running browsers to reload that
+policy. For Brave Origin, it installs a local signed extension that replaces
+the stock new-tab page with a minimal search page. The root-owned
+`nlzos-newtab.json` forces installation; the user-writable
 `nlzos-newtab-color.json` carries only the Noctalia surface color. Publish
 installer and dotfiles changes together.
 
