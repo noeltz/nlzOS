@@ -10,6 +10,10 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/common.sh"
 
 configure_lid() {
+    if ! hardware_cap_true environment.bare-metal; then
+        hardware_result lid skipped "not a confirmed physical host"
+        return 0
+    fi
     if ! hardware_cap_true input.lid-switch; then
         hardware_result lid skipped "no physical lid switch detected"
         return 0

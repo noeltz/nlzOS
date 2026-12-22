@@ -25,7 +25,7 @@ packages = [
     "jq", "micro-editor", "ripgrep", "rsync", "curl", "chezmoi", "git",
     "unzip", "fontconfig", "zram-generator", "xdg-user-dirs",
     # Hardware detection toolset required by install/hardware.py.
-    "pciutils", "usbutils", "dmidecode", "mokutil",
+    "coreutils", "pciutils", "mokutil", "util-linux", "util-linux-systemd", "systemd", "udev",
 ]
 
 [profiles.desktop]
@@ -68,6 +68,34 @@ packages = ["libvirt", "libvirt-daemon-driver-qemu", "virt-manager"]
 packages = ["qemu-guest-agent"]
 detection.any = ["virtualization.kvm", "virtualization.qemu"]
 
+[profiles.virtualbox]
+packages = ["virtualbox-guest-tools"]
+detection.all = ["virtualization.virtualbox"]
+
+[profiles.vmware]
+packages = ["open-vm-tools"]
+detection.all = ["virtualization.vmware"]
+
+[profiles.hyperv]
+packages = ["hyper-v"]
+detection.all = ["virtualization.hyperv"]
+
+[profiles.xen]
+packages = ["xen-tools-domU"]
+detection.all = ["virtualization.xen"]
+
+[profiles.spice]
+packages = ["spice-vdagent", "spice-webdavd"]
+detection.all = ["virtualization.spice"]
+
+[profiles.hybrid-graphics]
+packages = ["switcheroo-control"]
+detection.all = ["gpu.hybrid"]
+
+[profiles.brightness]
+packages = ["brightnessctl"]
+detection.all = ["display.backlight"]
+
 # --- Automatic hardware profiles (activated by install/hardware.py capabilities) ---
 
 [profiles.microcode-intel]
@@ -96,7 +124,7 @@ detection.all = ["network.wwan"]
 
 [profiles.power-management]
 packages = ["power-profiles-daemon", "upower"]
-detection.all = ["power.battery"]
+detection.all = ["environment.bare-metal", "power.battery"]
 
 [profiles.storage-nvme]
 packages = ["nvme-cli"]
@@ -124,4 +152,4 @@ detection.all = ["sensor.accelerometer"]
 
 [profiles.thunderbolt]
 packages = ["bolt"]
-detection.all = ["connectivity.thunderbolt"]
+detection.any = ["connectivity.thunderbolt", "connectivity.usb4"]

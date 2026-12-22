@@ -23,17 +23,6 @@ fail() {
 if [[ $# -ne 0 && ( $# -ne 2 || ${1:-} != --config || -z ${2:-} ) ]]; then
     fail 2 "Usage: sudo $0 [--config PATH]"
 fi
-[[ $EUID -eq 0 ]] || fail 1 "Root privileges are required. Run: sudo $0"
-
-os_release=/etc/os-release
-[[ -e $os_release ]] || os_release=/usr/lib/os-release
-# shellcheck source=/dev/null
-variant=$(unset ID; source "$os_release" && case ${ID:-} in
-    opensuse-tumbleweed) echo tumbleweed ;;
-    opensuse-slowroll) echo slowroll ;;
-esac)
-[[ -n $variant ]] || fail 1 'This installer requires openSUSE Tumbleweed or Slowroll.'
-
 [[ -t 0 && -t 1 ]] || fail 1 'Run from an interactive terminal to review Zypper prompts.'
 
 installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
@@ -41,54 +30,50 @@ installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
 [[ -r $installer_dir/main.py ]] ||
     fail 1 'The Python entry point is missing. Use the one-liner in the README or run from a checkout.'
 
-# Refuse unsafe installation targets before any host change.
-if command -v systemd-detect-virt >/dev/null 2>&1; then
-    container=$(systemd-detect-virt --container 2>/dev/null || true)
-    if [[ -n $container && $container != none ]]; then
-        fail 1 "Refusing to install inside a container ($container)."
-    fi
-    if systemd-detect-virt --chroot >/dev/null 2>&1; then
-        fail 1 'Refusing to install inside a chroot.'
-    fi
-fi
-if [[ -e /run/live || -e /run/initramfs/live ]]; then
-    fail 1 'Refusing to install on a live system.'
-fi
-if command -v findmnt >/dev/null 2>&1; then
-    root_fstype=$(findmnt -n -o FSTYPE / 2>/dev/null)
-    root_opts=$(findmnt -n -o OPTIONS / 2>/dev/null)
-    case $root_fstype in
-        overlay|squashfs|iso9660) fail 1 'Refusing to install on a live system.' ;;
-    esac
-    if [[ ,$root_opts, == *,ro,* ]]; then
-        fail 1 'Refusing to install on a read-only root filesystem.'
-    fi
-fi
+# shellcheck source=install/safety.sh
+source "$installer_dir/safety.sh" || fail 1 'Could not load the installation safety checks.'
+variant=$(check_environment_safety 2>&1) || fail 1 "$variant"
+zypper=/usr/bin/zypper
+[[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 
 # Optional installer-wide recovery snapshot, opened before the first host change.
-# main.py closes the pair (post snapshot) on completion or failure.
+# main.py closes the pair (post snapshot) on completion or failure. The marker
+# covers failures before Python takes over and interruptions during it.
 export NLZOS_SNAPPER_PRE=""
+export NLZOS_SNAPPER_STATE=""
+close_snapper() {
+    local rc=$?
+    if [[ -n ${NLZOS_SNAPPER_STATE:-} && -e ${NLZOS_SNAPPER_STATE:-} ]]; then
+        rm -f -- "$NLZOS_SNAPPER_STATE"
+        if ! snapper create --type post --pre-number "$NLZOS_SNAPPER_PRE" \
+            --cleanup-algorithm number --description "nlzOS: interrupted" >/dev/null 2>&1; then
+            status 'WARNING: could not create the post-installation snapshot.' >&2
+        fi
+    fi
+    exit "$rc"
+}
 if command -v snapper >/dev/null 2>&1 && snapper -c root list >/dev/null 2>&1; then
     pre_number=$(snapper create --type pre --cleanup-algorithm number --print-number \
         --description "nlzOS: before installation" 2>/dev/null) || pre_number=""
     if [[ -n $pre_number ]]; then
         export NLZOS_SNAPPER_PRE=$pre_number
+        export NLZOS_SNAPPER_STATE="/run/nlzos-snapper-$pre_number"
+        : > "$NLZOS_SNAPPER_STATE"
+        chmod 600 "$NLZOS_SNAPPER_STATE"
+        trap close_snapper EXIT
         status "Recovery snapshot: pre #$pre_number"
     else
         status 'WARNING: could not create a pre-installation snapshot; continuing without one.'
     fi
 fi
 
-zypper=/usr/bin/zypper
-[[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
-
 # Rich renders every installer stage; this guard only installs its runtime.
 # python3-base and python3-rich are capabilities, so Zypper picks the
 # distribution's default Python flavor instead of a pinned version.
 python3=/usr/bin/python3
 runtime=()
-"$python3" -c 'import tomllib' 2>/dev/null || runtime+=(python3-base)
-"$python3" -c 'import rich' 2>/dev/null || runtime+=(python3-rich)
+"$python3" -IB -c 'import tomllib' 2>/dev/null || runtime+=(python3-base)
+"$python3" -IB -c 'import rich' 2>/dev/null || runtime+=(python3-rich)
 
 if (( ${#runtime[@]} )); then
     status "Preparing the installer runtime: ${runtime[*]}"
@@ -130,11 +115,10 @@ if (( ${#runtime[@]} )); then
         0|102) ;;
         *) fail "$runtime_status" 'Could not install the Python and Rich runtime. Review the Zypper output above.' ;;
     esac
+    "$python3" -IB -c 'import tomllib, rich' 2>/dev/null ||
+        fail 1 'nlzOS requires Python 3.11 or newer with Rich at /usr/bin/python3.'
 fi
 
-[[ -x $python3 ]] || fail 1 'The Python runtime is missing at /usr/bin/python3.'
-"$python3" -c 'import tomllib' 2>/dev/null ||
-    fail 1 'nlzOS requires Python 3.11 or newer at /usr/bin/python3.'
-"$python3" -c 'import rich' 2>/dev/null ||
-    fail 1 'The Rich runtime is not importable by /usr/bin/python3.'
-exec "$python3" -IB "$installer_dir/main.py" "$@"
+"$python3" -IB "$installer_dir/main.py" "$@"
+status=$?
+exit "$status"

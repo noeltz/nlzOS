@@ -182,7 +182,8 @@ The default profiles are `base`, `cli`, and `desktop`. Every configuration
 and override must select `base`, which cannot have hardware detection.
 `base` owns the tools the installer and hooks need, including Git, chezmoi,
 curl, unzip, fontconfig, zram-generator and xdg-user-dirs, plus the hardware
-detection toolset (pciutils, usbutils, dmidecode, mokutil). Keeping these in
+detection toolset (coreutils, pciutils, mokutil, util-linux, util-linux-systemd,
+systemd, udev). Keeping these in
 `config.toml` also keeps them out of ControlCenter's removal proposals.
 Custom configurations must keep the tools their scripts need in `base`.
 
@@ -233,9 +234,19 @@ detection.any = ["virtualization.kvm", "virtualization.qemu"]
 The bundled automatic profiles cover CPU microcode, audio (PipeWire and Intel
 SOF firmware), Bluetooth, WWAN, battery power management, NVMe and SMART
 storage tools, firmware updates (fwupd), TPM 2.0 tools, fingerprint readers,
-convertible sensors, Thunderbolt, and the KVM guest agent. Hardware-specific
-packages live in these profiles rather than `desktop`, so they install only
-when the matching hardware is present.
+convertible sensors, brightness control, Thunderbolt/USB4, hybrid graphics,
+and guest integration (KVM/QEMU, VirtualBox, VMware, Hyper-V, Xen, SPICE).
+Hardware-specific packages live in these profiles rather than `desktop`, so
+they install only when the matching hardware is present.
+
+After the declared profile packages, the installer asks Zypper for native
+hardware recommendations (`inr --no-recommends --dry-run`): matching
+`kernel-firmware-*` packages are installed from official repositories, and
+NVIDIA systems use the official openSUSE/NVIDIA repository plus native
+recommendation metadata (no hardcoded GPU generation list; signed open KMP is
+selected only when its supplements cover every visible NVIDIA GPU). Unsafe or
+untrusted transactions stop the run; unavailable optional packages are
+reported and skipped.
 
 ### Hardware detection
 
@@ -244,7 +255,9 @@ machine (CPU, memory, graphics, storage, network, input, sensors, audio,
 cameras, power, firmware, chassis, virtualization) and emits a normalized,
 three-state capability catalog (`true`/`false`/`null`) plus observational
 diagnostics. It never installs, configures, or changes the system, and it
-collects no unique identifiers (serials, UUIDs, MAC/IP addresses, SSIDs).
+collects no unique identifiers at source (serials, UUIDs, MAC/IP addresses,
+SSIDs, and similar data are not read into memory). Failed probes stay unknown
+(`null`) rather than becoming false.
 
 Run it independently (root and the base detection toolset are required):
 
@@ -646,18 +659,34 @@ summary. An isolated module failure is a warning, not a fatal error.
 - Graphics: Intel and AMD use the native kernel + Mesa stack. For NVIDIA
   (Turing and newer), provisions the official NVIDIA repository and installs the
   signed open kernel-module driver (Secure Boot works without MOK enrollment).
-  This NVIDIA automation is not yet verified on NVIDIA hardware; pre-Turing GPUs
-  are left as a manual step.
-- Biometrics: with a fingerprint reader, installs fprintd and wires
-  `pam_fprintd.so` as `sufficient` (password always falls back) into per-service
-  PAM overrides for `sudo`, `sudo-i`, and `polkit-1`. It never edits common-auth
-  or the greetd stack: Noctalia drives unlock natively, and the greeter stays
-  password-only so the login keyring auto-unlocks. Enrollment (`fprintd-enroll`)
-  is a manual per-user step.
+  Native Zypper recommendations select the compatible signed open driver for
+  all visible NVIDIA GPUs; unsupported GPUs or unreliable evidence leave the
+  native stack unchanged. This NVIDIA automation is not yet verified on NVIDIA
+  hardware.
+- Biometrics: with a reported fingerprint reader, installs fprintd and verifies
+  the reader through fprintd D-Bus; if supported, wires `pam_fprintd.so` as
+  `sufficient` (password always falls back) into per-service PAM overrides for
+  `sudo`, `sudo-i`, and `polkit-1`, with a real-TTY gate for sudo. It refuses
+  unexpected local PAM state and keeps ownership/mode checks and recovery
+  backups. It never edits common-auth or the greetd stack: Noctalia drives
+  unlock natively, and the greeter stays password-only so the login keyring
+  auto-unlocks. Enrollment (`fprintd-enroll`) is a manual per-user step.
+- Virtualization: enables guest integration service units shipped by the
+  hypervisor packages when present; optional SPICE integration activates only
+  when a SPICE channel is exposed.
+- Storage: enables `fstrim.timer` only when the root mounted filesystem and its
+  complete block stack report end-to-end discard support.
+- Brightness and convertibles: installs `brightnessctl` when a backlight is
+  present and `iio-sensor-proxy` for accelerometers; Niri rotation/tablet-mode
+  handling remains a separate, documented limitation.
 
 The hardware packages (bluez, PipeWire, power management, etc.) are installed by
 the automatic hardware profiles, not `desktop`. Missing packages skip the
 affected module with a warning; verification problems are reported as warnings.
+Detector diagnostics and structured module results are shown in the installer
+summary; reboot and new-login requirements are reported separately. Snapper
+post-snapshots are attempted on completion, controlled failure and interruption
+when a pre-snapshot was opened.
 
 ## Troubleshooting and recovery
 

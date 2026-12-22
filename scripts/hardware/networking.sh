@@ -16,9 +16,9 @@ configure_bluetooth() {
     fi
     # Report radio state without overriding it (user preference / airplane mode).
     local state="unknown"
-    if command -v rfkill >/dev/null 2>&1 && rfkill list bluetooth 2>/dev/null | grep -q 'blocked: yes'; then
+    if command -v rfkill >/dev/null 2>&1 && [[ $(rfkill list bluetooth 2>/dev/null || true) == *"blocked: yes"* ]]; then
         state="radio blocked (preserved)"
-    elif timeout 10 bluetoothctl show 2>/dev/null | grep -q 'Powered: yes'; then
+    elif [[ $(timeout 10 bluetoothctl show 2>/dev/null || true) == *"Powered: yes"* ]]; then
         state="adapter powered"
     else
         state="adapter off (preserved)"
@@ -38,3 +38,6 @@ configure_wwan() {
 
 configure_bluetooth
 configure_wwan
+if ! profile_active bluetooth && ! profile_active wwan; then
+    hardware_result networking skipped "no networking hardware profile active"
+fi

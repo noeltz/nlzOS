@@ -7,7 +7,10 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=common.sh
 source "$here/common.sh"
 
-profile_active audio || exit 0
+if ! profile_active audio; then
+    hardware_result audio skipped "audio profile not active"
+    exit 0
+fi
 require_packages audio pipewire pipewire-pulseaudio wireplumber || exit 0
 
 if systemctl --global enable pipewire.socket pipewire-pulse.socket wireplumber.service; then

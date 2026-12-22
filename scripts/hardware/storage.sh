@@ -8,8 +8,8 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 # shellcheck source=common.sh
 source "$here/common.sh"
 
-if ! hardware_cap_true storage.discard; then
-    hardware_result storage skipped "no discard-capable storage detected"
+if ! hardware_cap_true storage.trim-eligible; then
+    hardware_result storage skipped "no end-to-end trim-eligible mounted filesystem detected"
     exit 0
 fi
 if ! systemctl list-unit-files fstrim.timer >/dev/null 2>&1; then

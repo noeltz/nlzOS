@@ -2,6 +2,8 @@
 
 import argparse
 from contextlib import nullcontext
+from fnmatch import fnmatchcase
+from functools import cache
 import json
 import os
 from pathlib import Path
@@ -28,7 +30,6 @@ REPOSITORY_FLAGS = {
     "priority": "--priority",
 }
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
-VARIANTS = {"opensuse-tumbleweed": "tumbleweed", "opensuse-slowroll": "slowroll"}
 VARIANT_LABELS = {"tumbleweed": "openSUSE Tumbleweed", "slowroll": "openSUSE Slowroll"}
 VARIANT_TARGETS = {"tumbleweed": "openSUSE_Tumbleweed", "slowroll": "openSUSE_Slowroll"}
 OFFICIAL_REPOSITORY = re.compile(
@@ -90,22 +91,33 @@ def zypper_repositories():
     return repo_list.findall("repo")
 
 
-def system_variant():
-    for path in (Path("/etc/os-release"), Path("/usr/lib/os-release")):
-        try:
-            content = path.read_text()
-        except OSError:
-            continue
-        for line in content.splitlines():
-            name, _, value = line.partition("=")
-            if name != "ID":
-                continue
-            identifier = value.strip().strip("\"'")
-            if identifier not in VARIANTS:
-                raise ValueError(f"Unsupported distribution ID {identifier or '(empty)'!r}; "
-                                 "nlzOS supports openSUSE Tumbleweed and Slowroll")
-            return VARIANTS[identifier]
-    raise ValueError("Could not read the distribution ID from /etc/os-release")
+def xml_package_names(root):
+    names = set()
+    for tag in ("to-install", "to-install-packages"):
+        for parent in root.iter(tag):
+            for node in parent.iter("solvable"):
+                if node.get("kind", node.get("type", "package")) == "package" and node.get("name"):
+                    names.add(node.get("name"))
+    return names
+
+
+def record_hardware_result(results_path, profile, status, detail):
+    if results_path is None:
+        return
+    with results_path.open("a") as out:
+        out.write(json.dumps({"profile": profile, "status": status, "detail": detail}) + "\n")
+
+
+def check_environment_safety():
+    """Use the bootstrap checks even when main.py is invoked directly."""
+    if not sys.stdin.isatty() or not sys.stdout.isatty():
+        raise ValueError("Run from an interactive terminal to review Zypper prompts.")
+    result = subprocess.run(["/bin/bash", Path(__file__).with_name("safety.sh")],
+                            capture_output=True, text=True)
+    variant = result.stdout.strip()
+    if result.returncode or variant not in VARIANT_LABELS:
+        raise ValueError(result.stderr.strip() or "Could not verify the installation target")
+    return variant
 
 
 def require_gpg(repo):
@@ -139,14 +151,13 @@ def official_repositories(variant, repositories):
     return official
 
 
-def detect_system(console, summary):
-    variant = system_variant()
+def detect_system(variant, console, summary):
     repositories = zypper_repositories()
     official = official_repositories(variant, repositories)
     detail = f"{VARIANT_LABELS[variant]}\nOfficial repositories: {', '.join(sorted(official))}"
     summary["System"] = detail
     message(console, "OK", detail, "green")
-    return variant, repositories
+    return repositories
 
 
 def string_list(value):
@@ -223,32 +234,27 @@ def caller_overlay():
         return path, tomllib.load(file)
 
 
-def load_profile_override(path, overlay, profiles):
-    """Validate the only key the override may set and return its profile list."""
-    extra = set(overlay) - {"default_profiles"}
-    if extra:
-        raise ValueError(f"{path} may only set default_profiles, found {', '.join(sorted(extra))}")
-
-    defaults = overlay.get("default_profiles")
+def validate_defaults(path, defaults, profiles):
     if not string_list(defaults) or not defaults:
         raise ValueError(f"{path} must set default_profiles to a non-empty list of profile names")
     for name in defaults:
         if name not in profiles:
             raise ValueError(f"{path} references unknown profile {name!r}")
-        if profiles[name].get("detection"):
-            raise ValueError(f"{path} must not select detected profile {name!r}")
+        if profile_is_automatic(profiles[name]):
+            raise ValueError(f"{path} must not select automatic profile {name!r}")
     if "base" not in defaults:
         raise ValueError(f"{path} must keep the base profile selected")
     return defaults
 
 
-def capability_catalog():
-    """Load the detector's capability catalog (its source of truth) without probing."""
+@cache
+def hardware_detector():
+    """Load the detector contract without probing."""
     import importlib.util
     spec = importlib.util.spec_from_file_location("nlzos_hardware", HARDWARE_DETECTOR)
     module = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(module)
-    return frozenset(module.CAPABILITIES)
+    return module
 
 
 def validate_detection(name, detection, catalog):
@@ -300,31 +306,36 @@ def evaluate_profiles(profiles, defaults, capabilities):
     return list(dict.fromkeys(active))
 
 
+def unique_json_object(pairs):
+    document = dict(pairs)
+    if len(document) != len(pairs):
+        raise ValueError("duplicate object key")
+    return document
+
+
+def reject_json_constant(value):
+    raise ValueError(f"invalid number {value}")
+
+
 def run_detector():
     result = subprocess.run([sys.executable, "-IB", str(HARDWARE_DETECTOR), "--json"],
                             capture_output=True, text=True)
     if result.returncode != 0:
         raise ValueError(f"hardware detection failed (exit {result.returncode}): {result.stderr.strip()}")
     try:
-        document = json.loads(result.stdout)
-    except ValueError as error:
+        document = json.loads(result.stdout, object_pairs_hook=unique_json_object,
+                              parse_constant=reject_json_constant)
+    except (ValueError, RecursionError) as error:
         raise ValueError(f"hardware detector returned invalid JSON: {error}")
-    if document.get("schema") != 1:
-        raise ValueError(f"unsupported hardware detector schema {document.get('schema')!r}")
-    capabilities = document.get("capabilities")
-    if not isinstance(capabilities, dict):
-        raise ValueError("hardware detector returned no capability catalog")
-    missing = capability_catalog() - set(capabilities)
-    if missing:
-        raise ValueError(f"hardware detector catalog incomplete: {', '.join(sorted(missing)[:5])}")
-    if any(value is not None and not isinstance(value, bool) for value in capabilities.values()):
-        raise ValueError("hardware detector capabilities must be tri-state")
-    return document
+    return hardware_detector().validate(document)
 
 
 def load_config(path, override=None):
     with path.open("rb") as file:
         config = tomllib.load(file)
+
+    if "fingerprint_usb_ids" in config:
+        raise ValueError("fingerprint_usb_ids is no longer supported")
 
     directory = config.get("script_directory")
     if not isinstance(directory, str) or not directory.strip():
@@ -339,7 +350,7 @@ def load_config(path, override=None):
     profiles = config.get("profiles")
     if not isinstance(profiles, dict):
         raise ValueError("profiles must be a table")
-    catalog = capability_catalog()
+    catalog = frozenset(hardware_detector().CAPABILITIES)
     for name, profile in profiles.items():
         if not name.strip() or not isinstance(profile, dict) or not string_list(profile.get("packages")):
             raise ValueError(f"profile {name!r} must have a name and a list of package names")
@@ -351,17 +362,13 @@ def load_config(path, override=None):
         if "detection" in profile:
             validate_detection(name, profile["detection"], catalog)
 
-    defaults = config.get("default_profiles")
-    if not string_list(defaults):
-        raise ValueError("default_profiles must be a list of profile names")
-    for name in defaults:
-        if name not in profiles:
-            raise ValueError(f"default_profiles references unknown profile {name!r}")
-
-    if "base" not in defaults or profiles["base"].get("detection"):
-        raise ValueError("default_profiles must include a selectable base profile")
+    defaults = validate_defaults(path, config.get("default_profiles"), profiles)
     if override is not None:
-        defaults = load_profile_override(*override, profiles)
+        override_path, overlay = override
+        extra = set(overlay) - {"default_profiles"}
+        if extra:
+            raise ValueError(f"{override_path} may only set default_profiles, found {', '.join(sorted(extra))}")
+        defaults = validate_defaults(override_path, overlay.get("default_profiles"), profiles)
 
     dotfiles_repo = config.get("dotfiles_repo", "")
     if not isinstance(dotfiles_repo, str):
@@ -384,14 +391,6 @@ def load_config(path, override=None):
     return directory, repositories, profiles, defaults, dotfiles_repo.strip(), list(dict.fromkeys(apps))
 
 
-def repository_basearch():
-    # libzypp derives its native architecture from uname; Brave supports these two.
-    architecture = os.uname().machine
-    if architecture not in {"x86_64", "aarch64"}:
-        raise ValueError(f"cannot safely resolve repository $basearch on {architecture!r}")
-    return architecture
-
-
 def resolved_repository_url(url, variant):
     # Zypper expands $basearch itself; only the nlzOS token needs resolving.
     return REPOSITORY_VARIANT.sub(VARIANT_TARGETS[variant], url)
@@ -399,9 +398,7 @@ def resolved_repository_url(url, variant):
 
 def normalized_repository_url(url, variant):
     url = resolved_repository_url(url, variant)
-    if REPOSITORY_BASEARCH.search(url):
-        url = REPOSITORY_BASEARCH.sub(repository_basearch(), url)
-    return url.rstrip("/")
+    return REPOSITORY_BASEARCH.sub("x86_64", url).rstrip("/")
 
 
 def check_repository_aliases(repositories, variant, installed):
@@ -690,52 +687,37 @@ def describe_config(path):
     }
 
 
-def snapper_post(pre_number, description):
+def snapper_post(pre_number, description, summary):
     """Close the installer-wide pre/post snapshot pair when one was opened.
 
     Best effort: a snapshot failure never fails the installation itself.
+    Returns False only when a snapshot was due and could not be created.
     """
     if not pre_number:
-        return
+        return True
     try:
-        subprocess.run(["snapper", "create", "--type", "post", "--pre-number", str(pre_number),
-                        "--cleanup-algorithm", "number", "--description", description],
-                       capture_output=True, check=False)
+        result = subprocess.run(
+            ["snapper", "create", "--type", "post", "--pre-number", str(pre_number),
+             "--cleanup-algorithm", "number", "--print-number", "--description", description],
+            capture_output=True, text=True, check=False,
+        )
+        marker = os.environ.get("NLZOS_SNAPPER_STATE")
+        if result.returncode == 0:
+            if marker:
+                Path(marker).unlink(missing_ok=True)
+            number = result.stdout.strip().splitlines()[-1].strip() if result.stdout.strip() else ""
+            if number.isdecimal():
+                summary["Snapper"] = f"Post snapshot #{number} for pre #{pre_number}"
+                return True
+            summary["Snapper"] = f"Post snapshot created for pre #{pre_number} (number unavailable)"
+            return True
     except OSError:
         pass
+    summary["Snapper"] = f"Warning: could not create post snapshot for pre #{pre_number}"
+    return False
 
 
-def check_environment_safety():
-    """Refuse installation targets that are unsafe to mutate (backstop to install.sh)."""
-    try:
-        container = subprocess.run(["/usr/bin/systemd-detect-virt", "--container"],
-                                   capture_output=True, text=True)
-        value = container.stdout.strip()
-        if container.returncode == 0 and value and value != "none":
-            raise ValueError(f"refusing to install inside a container ({value})")
-        chroot = subprocess.run(["/usr/bin/systemd-detect-virt", "--chroot"],
-                                capture_output=True, text=True)
-        if chroot.returncode == 0:
-            raise ValueError("refusing to install inside a chroot")
-    except OSError:
-        pass  # systemd-detect-virt unavailable; live/read-only checks still apply
-    if Path("/run/live").exists() or Path("/run/initramfs/live").exists():
-        raise ValueError("refusing to install on a live system")
-    try:
-        mounts = Path("/proc/mounts").read_text()
-    except OSError:
-        mounts = ""
-    for line in mounts.splitlines():
-        parts = line.split()
-        if len(parts) >= 4 and parts[1] == "/":
-            if parts[2] in ("overlay", "squashfs", "iso9660"):
-                raise ValueError("refusing to install on a live system")
-            if "ro" in parts[3].split(","):
-                raise ValueError("refusing to install on a read-only root filesystem")
-            break
-
-
-def install_hardware_packages(profiles, automatic_active, console, summary):
+def install_hardware_packages(profiles, automatic_active, console, summary, results_path=None):
     """Best-effort hardware packages: combined transaction, per-profile fallback.
 
     Returns (failed_profile_names, reboot_needed). Manual profile packages are
@@ -758,11 +740,13 @@ def install_hardware_packages(profiles, automatic_active, console, summary):
         summary["Hardware packages"] = f"Installed: {', '.join(missing)}"
         message(console, "OK", "Hardware packages installed.", "green")
         return [], reboot
-    if result.returncode not in (0, 102, 4, 104):
-        summary["Hardware packages"] = f"Warning: transaction failed (exit {result.returncode}); hardware packages skipped"
-        message(console, "WARNING", summary["Hardware packages"], "yellow")
+    if result.returncode in (0, 102):
+        # Zypper reports success but some requested package is still absent.
+        message(console, "WARNING", "Hardware package verification failed; configuration will be skipped for incomplete profiles.", "yellow")
         return list(automatic_active), reboot
-    message(console, "INFO", "Combined hardware transaction could not resolve; retrying profiles individually.")
+    if result.returncode != 104:
+        raise ValueError(f"Zypper exited with status {result.returncode}; hardware package transaction stopped")
+    message(console, "INFO", "Some hardware packages are unavailable; retrying profiles individually.")
     failed = []
     for name in automatic_active:
         pkgs = missing_packages(packages_by_profile[name])
@@ -770,9 +754,12 @@ def install_hardware_packages(profiles, automatic_active, console, summary):
             continue
         retry = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *pkgs])
         reboot = reboot or retry.returncode == 102
-        if retry.returncode not in (0, 102) or missing_packages(packages_by_profile[name]):
+        if retry.returncode == 104:
             failed.append(name)
-            message(console, "WARNING", f"Hardware profile {name!r} packages unavailable; its configuration will be skipped.", "yellow")
+            record_hardware_result(results_path, name, "skipped", "packages unavailable")
+            message(console, "INFO", f"Hardware profile {name!r} packages unavailable; its configuration is skipped.", "yellow")
+        elif retry.returncode not in (0, 102) or missing_packages(packages_by_profile[name]):
+            raise ValueError(f"Zypper exited with status {retry.returncode}; hardware package retry stopped")
     still_missing = missing_packages(all_packages)
     installed = [p for p in missing if p not in still_missing]
     summary["Hardware packages"] = f"Installed: {', '.join(installed)}" if installed else "None installed"
@@ -781,27 +768,254 @@ def install_hardware_packages(profiles, automatic_active, console, summary):
     return failed, reboot
 
 
+def official_nvidia_repository(variant, repositories):
+    """Return the alias of a verified, enabled official NVIDIA repository."""
+    expected = f"/opensuse/{variant}"
+    for repo in repositories:
+        urls = [item.text or "" for item in repo.findall("url")]
+        if not urls:
+            continue
+        urls_ok = True
+        for url in urls:
+            parsed = urlsplit(url)
+            path = parsed.path.rstrip("/")
+            if (parsed.scheme not in ("http", "https") or parsed.hostname != "download.nvidia.com"
+                    or parsed.username or parsed.password or parsed.port is not None
+                    or parsed.query or parsed.fragment or path != expected):
+                urls_ok = False
+                break
+        if not urls_ok:
+            continue
+        if repo.get("enabled") != "1":
+            continue
+        require_gpg(repo)
+        return repo.attrib["alias"]
+    return None
+
+
+def download_zypper_package(name, repo_alias):
+    """Download one verified package into a temporary directory; return its path."""
+    cache = tempfile.mkdtemp(prefix="nlzos-pkg-", dir="/run")
+    try:
+        result = subprocess.run(
+            [ZYPPER, "--pkg-cache-dir", cache, "--xmlout", "--no-refresh",
+             "download", "--from", repo_alias, name],
+            capture_output=True, text=True,
+        )
+        if result.returncode == 104:
+            shutil.rmtree(cache, ignore_errors=True)
+            return None
+        if result.returncode != 0:
+            raise ValueError(f"Zypper download failed (exit {result.returncode})")
+        root = ElementTree.fromstring(result.stdout)
+        paths = [node.get("path") for node in root.iter("localpath") if node.get("path")]
+        if len(paths) != 1 or not Path(paths[0]).is_file() or not str(Path(paths[0]).resolve()).startswith(str(Path(cache).resolve()) + "/"):
+            raise ValueError("Zypper download did not report a usable package path")
+        return cache, Path(paths[0])
+    except Exception:
+        shutil.rmtree(cache, ignore_errors=True)
+        raise
+
+
+def package_supplements(rpm_path):
+    result = subprocess.run(["/usr/bin/rpm", "-qp", "--supplements", str(rpm_path)],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError("Could not inspect downloaded package metadata")
+    supplements = []
+    for inner in re.findall(r"modalias\(([^)]*)\)", result.stdout):
+        if inner.startswith("kernel-") and ":" in inner:
+            inner = inner.split(":", 1)[1]
+        supplements.append(inner)
+    return supplements
+
+
+def install_nvidia_driver(document, variant, console, summary, results_path):
+    """Use native openSUSE/NVIDIA hardware recommendations for all NVIDIA GPUs."""
+    capabilities = document["capabilities"]
+    if capabilities.get("gpu.nvidia") is not True:
+        return False, False
+    if capabilities.get("gpu.inventory-complete") is not True:
+        record_hardware_result(results_path, "graphics", "warning", "graphics inventory incomplete; NVIDIA driver left unchanged")
+        message(console, "WARNING", "Graphics inventory is incomplete; NVIDIA driver left unchanged.", "yellow")
+        return True, False
+
+    repositories = zypper_repositories()
+    alias = official_nvidia_repository(variant, repositories)
+    if alias is None:
+        if variant != "tumbleweed":
+            record_hardware_result(results_path, "graphics", "warning", "official Slowroll NVIDIA repository definition still points to Tumbleweed; left unchanged")
+            message(console, "WARNING", "Official Slowroll NVIDIA repository definition points to Tumbleweed; NVIDIA driver left unchanged.", "yellow")
+            return True, False
+        repo_package = "openSUSE-repos-Tumbleweed-NVIDIA"
+        if missing_packages([repo_package]):
+            official = official_repositories(variant, repositories)
+            options = [item for name in official for item in ("--repo", name)]
+            console.print(Text(f"Installing NVIDIA repository definition: {repo_package}"))
+            handoff(console)
+            result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
+                                     "--no-force-resolution", "--", repo_package])
+            if result.returncode == 104:
+                record_hardware_result(results_path, "graphics", "warning", "official NVIDIA repository definition unavailable; driver left unchanged")
+                message(console, "WARNING", "Official NVIDIA repository definition is unavailable; driver left unchanged.", "yellow")
+                return True, False
+            if result.returncode not in (0, 102):
+                raise ValueError(f"Zypper exited with status {result.returncode}; NVIDIA repository setup stopped")
+            if missing_packages([repo_package]):
+                raise ValueError("NVIDIA repository definition is still missing after installation")
+        repositories = zypper_repositories()
+        alias = official_nvidia_repository(variant, repositories)
+        if alias is None:
+            record_hardware_result(results_path, "graphics", "warning", "no verified official NVIDIA repository; driver left unchanged")
+            message(console, "WARNING", "No verified official NVIDIA repository is available; driver left unchanged.", "yellow")
+            return True, False
+
+    console.print(Text(f"Refreshing verified NVIDIA repository: {alias}"))
+    handoff(console)
+    refreshed = subprocess.run([ZYPPER, "refresh", "--repo", alias])
+    if refreshed.returncode == 105:
+        raise ValueError("NVIDIA repository refresh was interrupted")
+    if refreshed.returncode != 0:
+        record_hardware_result(results_path, "graphics", "warning", "NVIDIA repository refresh failed; driver left unchanged")
+        message(console, "WARNING", "NVIDIA repository refresh failed; driver left unchanged.", "yellow")
+        return True, False
+
+    try:
+        dry_run = subprocess.run(
+            [ZYPPER, "--xmlout", "--no-refresh", "inr", "--no-recommends", "--dry-run", "--repo", alias],
+            capture_output=True, text=True,
+        )
+        if dry_run.returncode != 0:
+            raise ValueError(f"Zypper hardware recommendation query failed (exit {dry_run.returncode})")
+        candidates = [name for name in sorted(xml_package_names(ElementTree.fromstring(dry_run.stdout)))
+                      if re.fullmatch(r"nvidia-open-driver-G[0-9]+-signed-kmp-meta", name)]
+        if len(candidates) != 1:
+            record_hardware_result(results_path, "graphics", "warning", "native recommendations did not select one signed NVIDIA driver meta package")
+            message(console, "WARNING", "Native NVIDIA recommendations did not select one signed driver meta package; left unchanged.", "yellow")
+            return True, False
+        meta = candidates[0]
+        downloaded = download_zypper_package(meta, alias)
+        if downloaded is None:
+            record_hardware_result(results_path, "graphics", "warning", "signed NVIDIA driver meta package unavailable")
+            message(console, "WARNING", "Signed NVIDIA driver meta package is unavailable; left unchanged.", "yellow")
+            return True, False
+        cache, rpm_path = downloaded
+        try:
+            supplements = package_supplements(rpm_path)
+        finally:
+            shutil.rmtree(cache, ignore_errors=True)
+        gpu_modaliases = [gpu.get("modalias") for gpu in document["hardware"].get("graphics", [])
+                          if gpu.get("vendor") == "nvidia"]
+        if not gpu_modaliases or any(not modalias for modalias in gpu_modaliases):
+            raise ValueError("NVIDIA GPU modalias information is incomplete")
+        for modalias in gpu_modaliases:
+            if not any(fnmatchcase(modalias.lower(), pattern.lower()) for pattern in supplements):
+                record_hardware_result(results_path, "graphics", "warning",
+                                       f"native NVIDIA driver {meta} does not cover every visible NVIDIA GPU; left unchanged")
+                message(console, "WARNING", "Native NVIDIA driver does not cover every visible NVIDIA GPU; left unchanged.", "yellow")
+                return True, False
+    except (ValueError, ElementTree.ParseError) as error:
+        record_hardware_result(results_path, "graphics", "warning", str(error))
+        message(console, "WARNING", f"NVIDIA driver selection failed: {error}", "yellow")
+        return True, False
+
+    if missing_packages([meta]):
+        console.print(Text(f"Installing NVIDIA driver via {meta}"))
+        handoff(console)
+        result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--repo", alias, "--", meta])
+        if result.returncode == 104:
+            record_hardware_result(results_path, "graphics", "warning", "signed NVIDIA driver package unavailable")
+            return True, False
+        if result.returncode not in (0, 102):
+            raise ValueError(f"Zypper exited with status {result.returncode}; NVIDIA driver transaction stopped")
+        if missing_packages([meta]):
+            raise ValueError("NVIDIA driver package is still missing after installation")
+        secure = "Secure Boot enabled; signed open KMP selected" if capabilities.get("firmware.secure-boot") is True else "signed open KMP selected"
+        summary["NVIDIA"] = f"Installed {meta}; {secure}"
+        message(console, "OK", summary["NVIDIA"], "green")
+        return False, True
+    summary["NVIDIA"] = "Already installed"
+    return False, False
+
+
+def install_native_firmware(variant, console, summary, results_path):
+    """Install only kernel-firmware packages selected by native modalias supplements."""
+    repositories = official_repositories(variant, zypper_repositories())
+    options = [item for name in repositories for item in ("--repo", name)]
+    result = subprocess.run(
+        [ZYPPER, "--xmlout", "--no-refresh", "inr", "--no-recommends", "--dry-run", *options],
+        capture_output=True, text=True,
+    )
+    if result.returncode != 0:
+        summary["Firmware packages"] = "Warning: native firmware recommendation check unavailable"
+        message(console, "WARNING", summary["Firmware packages"], "yellow")
+        return True, False
+    try:
+        candidates = [name for name in sorted(xml_package_names(ElementTree.fromstring(result.stdout)))
+                      if re.fullmatch(r"kernel-firmware-[a-z0-9-]+", name)]
+    except ElementTree.ParseError as error:
+        summary["Firmware packages"] = f"Warning: could not parse firmware recommendations: {error}"
+        message(console, "WARNING", summary["Firmware packages"], "yellow")
+        return True, False
+    if not candidates:
+        summary["Firmware packages"] = "No additional firmware recommended"
+        return False, False
+    missing = missing_packages(candidates)
+    if not missing:
+        summary["Firmware packages"] = "Already installed"
+        return False, False
+    console.print(Text(f"Installing hardware-matched firmware packages: {', '.join(missing)}"))
+    handoff(console)
+    install = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", *options, "--", *missing])
+    if install.returncode == 104:
+        summary["Firmware packages"] = "Warning: some firmware packages unavailable; remaining configuration continues"
+        message(console, "WARNING", summary["Firmware packages"], "yellow")
+        return True, False
+    if install.returncode not in (0, 102):
+        raise ValueError(f"Zypper exited with status {install.returncode}; firmware transaction stopped")
+    summary["Firmware packages"] = f"Installed: {', '.join(missing)}"
+    message(console, "OK", summary["Firmware packages"], "green")
+    return False, install.returncode == 102
+
+
 def aggregate_hardware_results(results_path, console, summary):
-    """Read hardware script results; return (has_problems, has_pending)."""
+    """Validate and summarize hardware results; return (has_problems, needs_reboot, needs_login)."""
+    statuses = {"configured", "unchanged", "skipped", "warning", "reboot", "login", "failed"}
     results = []
+    malformed = False
     if results_path is not None:
         try:
-            for line in results_path.read_text().splitlines():
-                if line.strip():
-                    results.append(json.loads(line))
-        except (OSError, ValueError):
-            message(console, "WARNING", "Could not read hardware configuration results.", "yellow")
+            lines = results_path.read_text().splitlines()
+        except OSError:
+            lines = []
+            malformed = True
+        for line in lines:
+            if not line.strip():
+                continue
+            try:
+                record = json.loads(line, object_pairs_hook=unique_json_object)
+                if (not isinstance(record, dict) or set(record) != {"profile", "status", "detail"}
+                        or not isinstance(record["profile"], str) or not record["profile"].strip()
+                        or record["status"] not in statuses
+                        or not isinstance(record["detail"], str)):
+                    raise ValueError
+                results.append(record)
+            except (ValueError, RecursionError):
+                malformed = True
+    if malformed:
+        message(console, "WARNING", "Some hardware configuration results were malformed and ignored.", "yellow")
     if not results:
         summary["Hardware configuration"] = "No hardware configuration reported"
-        return False, False
+        return malformed, False, False
     summary["Hardware configuration"] = "\n".join(
-        f"{r.get('profile', '?')}: {r.get('status', '?')} - {r.get('detail', '')}" for r in results
+        f"{r['profile']}: {r['status']} - {r['detail']}" for r in results
     )
-    problems = [r for r in results if r.get("status") in ("warning", "failed")]
-    pending = [r for r in results if r.get("status") in ("reboot", "login")]
+    problems = [r for r in results if r["status"] in ("warning", "failed")]
+    reboot = any(r["status"] == "reboot" for r in results)
+    login = any(r["status"] == "login" for r in results)
     for r in problems:
-        message(console, "WARNING", f"{r.get('profile')}: {r.get('detail')}", "yellow")
-    return bool(problems), bool(pending)
+        message(console, "WARNING", f"{r['profile']}: {r['detail']}", "yellow")
+    return bool(problems) or malformed, reboot, login
 
 
 def main():
@@ -820,15 +1034,16 @@ def main():
         print(json.dumps(document, indent=2, sort_keys=True))
         return 0
 
-    snapper_pre = os.environ.get("NLZOS_SNAPPER_PRE", "")
+    snapper_pre = ""
     load_rich()
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
     summary = dict.fromkeys((
         "System", "Repository refresh", "Distribution upgrade", "Base packages", "Reboot",
-        "Repositories", "Hardware", "Active profiles", "Profile packages", "Hardware packages",
-        "Scripts", "Hardware configuration", "User applications", "User dotfiles",
+        "Repositories", "Snapper", "Hardware", "Active profiles", "Profile packages", "Hardware packages",
+        "Firmware packages", "NVIDIA", "Scripts", "Hardware configuration", "Login",
+        "User applications", "User dotfiles",
     ), "Not reached")
 
     stage_number = 0
@@ -839,7 +1054,8 @@ def main():
         console.rule(Text(f"SETUP {stage_number:02d} | {stage}", style="bold cyan"), style="magenta", characters="-")
 
     def stopped(stage, error, code=1):
-        snapper_post(snapper_pre, f"nlzOS: stopped at {stage}")
+        if not snapper_post(snapper_pre, f"nlzOS: stopped at {stage}", summary):
+            message(console, "WARNING", summary["Snapper"], "yellow")
         show_error(errors, stage, error)
         show_summary(console, summary, f"Run stopped: {stage}", "bold red")
         return code
@@ -852,8 +1068,9 @@ def main():
 
     heading("System detection")
     try:
-        variant, installed = detect_system(console, summary)
-        check_environment_safety()
+        variant = check_environment_safety()
+        snapper_pre = os.environ.get("NLZOS_SNAPPER_PRE", "")
+        installed = detect_system(variant, console, summary)
     except subprocess.CalledProcessError as error:
         return stopped("System detection", f"Zypper exited with status {error.returncode}. Review its output.")
     except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
@@ -915,7 +1132,7 @@ def main():
     summary["Hardware"] = "Detection incomplete"
     hardware_dir = None
     hardware_json = hardware_results = None
-    hardware_warning = hardware_pending = False
+    hardware_warning = False
     try:
         try:
             animate = console.is_terminal and not plain and console.encoding.lower().replace("-", "") == "utf8" and os.environ.get("TERM") != "linux"
@@ -932,7 +1149,17 @@ def main():
         os.chmod(hardware_json, 0o600)
         hardware_results.touch()
         os.chmod(hardware_results, 0o600)
-        summary["Hardware"] = "Detected"
+        diagnostics = document["diagnostics"]
+        diagnostic_warning = False
+        for diagnostic in diagnostics:
+            severity = diagnostic["severity"]
+            detail = f"{diagnostic['subsystem']}: {diagnostic['message']}"
+            if severity in ("warning", "error"):
+                diagnostic_warning = True
+                message(console, "WARNING", detail, "yellow")
+            else:
+                message(console, "INFO", detail)
+        summary["Hardware"] = f"Detected ({len(diagnostics)} diagnostics)" if diagnostics else "Detected"
         message(console, "OK", "Hardware inventory captured.", "green")
 
         active_profiles = evaluate_profiles(profiles, defaults, capabilities)
@@ -963,24 +1190,40 @@ def main():
 
         heading("Hardware packages")
         summary["Hardware packages"] = "No installs confirmed"
+        hardware_warning = diagnostic_warning
+        hardware_reboot = False
         try:
-            _, hardware_reboot = install_hardware_packages(profiles, automatic_active, console, summary)
+            failed_auto, hardware_reboot = install_hardware_packages(
+                profiles, automatic_active, console, summary, hardware_results)
+            firmware_warning, firmware_reboot = install_native_firmware(
+                variant, console, summary, hardware_results)
+            nvidia_warning, nvidia_reboot = install_nvidia_driver(
+                document, variant, console, summary, hardware_results)
         except (OSError, ValueError) as error:
             return stopped("Hardware packages", error)
+        hardware_warning = hardware_warning or bool(failed_auto) or firmware_warning or nvidia_warning
+        hardware_reboot = hardware_reboot or firmware_reboot or nvidia_reboot
         if hardware_reboot:
             summary["Reboot"] = "Recommended; reboot manually when ready"
             message(console, "WARNING", summary["Reboot"], "yellow")
 
+        script_profiles = [name for name in active_profiles if name not in failed_auto]
         heading("Shell scripts")
         summary["Scripts"] = "None completed"
         try:
-            run_scripts(script_directory, active_profiles, console, summary, hardware_json, hardware_results)
+            run_scripts(script_directory, script_profiles, console, summary, hardware_json, hardware_results)
         except (OSError, ValueError) as error:
             return stopped("Script execution", error)
 
-        hardware_warning, hardware_pending = aggregate_hardware_results(hardware_results, console, summary)
-        if hardware_pending:
+        result_warning, results_reboot, results_login = aggregate_hardware_results(
+            hardware_results, console, summary)
+        hardware_warning = hardware_warning or result_warning
+        if results_reboot:
             summary["Reboot"] = "Recommended; reboot manually when ready"
+            message(console, "WARNING", summary["Reboot"], "yellow")
+        if results_login:
+            summary["Login"] = "Sign out and back in to apply user-session changes"
+            message(console, "INFO", summary["Login"], "yellow")
     finally:
         if hardware_dir is not None:
             shutil.rmtree(hardware_dir, ignore_errors=True)
@@ -1003,10 +1246,16 @@ def main():
         return stopped("User dotfiles", error)
 
     warn = flatpak_warning or hardware_warning
-    snapper_post(snapper_pre, "nlzOS: installation complete")
+    if not snapper_post(snapper_pre, "nlzOS: installation complete", summary):
+        warn = True
+        message(console, "WARNING", summary["Snapper"], "yellow")
     show_summary(console, summary, "Installation complete with warnings" if warn else "Installation complete", "bold yellow" if warn else "bold magenta")
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    try:
+        sys.exit(main())
+    except KeyboardInterrupt:
+        print("nlzOS: interrupted.", file=sys.stderr)
+        sys.exit(130)
