@@ -39,5 +39,5 @@ configure_wwan() {
 configure_bluetooth
 configure_wwan
 if ! profile_active bluetooth && ! profile_active wwan; then
-    hardware_result networking skipped "no networking hardware profile active"
+    hardware_result networking skipped "profile not active"
 fi

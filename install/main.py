@@ -102,8 +102,6 @@ def xml_package_names(root):
 
 
 def record_hardware_result(results_path, profile, status, detail):
-    if results_path is None:
-        return
     with results_path.open("a") as out:
         out.write(json.dumps({"profile": profile, "status": status, "detail": detail}) + "\n")
 
@@ -484,6 +482,38 @@ def missing_packages(packages):
     return [package for package in packages if package not in installed]
 
 
+def package_transaction(packages, console, *, label, options=(), no_refresh=False,
+                        allow_missing=False, missing=None):
+    """Run one reviewed Zypper install transaction and verify the result."""
+    missing = list(missing) if missing is not None else missing_packages(packages)
+    if not missing:
+        return {"status": "already", "installed": [], "missing": [], "reboot": False}
+    console.print(Text(f"Installing {label}: {', '.join(missing)}"))
+    handoff(console)
+    command = [ZYPPER]
+    if no_refresh:
+        command.append("--no-refresh")
+    command += ["install", *options, "--name", "--no-force-resolution", "--", *missing]
+    result = subprocess.run(command)
+    reboot = result.returncode == 102
+    if result.returncode not in (0, 102):
+        if allow_missing and result.returncode == 104:
+            remaining = missing_packages(packages)
+            return {"status": "missing", "installed": [p for p in missing if p not in remaining],
+                    "missing": remaining, "reboot": reboot}
+        return {"status": "failed", "installed": [], "missing": missing, "reboot": reboot,
+                "returncode": result.returncode}
+    remaining = missing_packages(packages)
+    installed = [p for p in missing if p not in remaining]
+    return {"status": "installed" if not remaining else "incomplete", "installed": installed,
+            "missing": remaining, "reboot": reboot}
+
+
+def official_repository_options(variant):
+    repositories = official_repositories(variant, zypper_repositories())
+    return [item for alias in repositories for item in ("--repo", alias)]
+
+
 def refresh_repositories(console, summary):
     console.print(Text("Refreshing enabled repositories."))
     handoff(console)
@@ -509,21 +539,16 @@ def install_base(variant, base_packages, console, summary):
         summary["Base packages"] = "Already installed"
         message(console, "OK", "Base packages are already installed.", "green")
         return False
-
-    repositories = official_repositories(variant, zypper_repositories())
-    options = [item for alias in repositories for item in ("--repo", alias)]
-    console.print(Text(f"Installing missing base packages: {', '.join(packages)}"))
-    handoff(console)
-    result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
-                             "--no-force-resolution", "--", *packages])
-    if result.returncode not in (0, 102):
-        raise ValueError(f"Zypper exited with status {result.returncode}; review the output above")
-    remaining = missing_packages(base_packages)
-    if remaining:
-        raise ValueError(f"Base packages are still missing: {', '.join(remaining)}")
-    summary["Base packages"] = f"Installed: {', '.join(packages)}"
-    message(console, "OK", f"Installed base packages: {', '.join(packages)}", "green")
-    return result.returncode == 102
+    transaction = package_transaction(
+        base_packages, console, label="missing base packages",
+        options=official_repository_options(variant), no_refresh=True, missing=packages)
+    if transaction["status"] == "failed":
+        raise ValueError(f"Zypper exited with status {transaction['returncode']}; review the output above")
+    if transaction["missing"]:
+        raise ValueError(f"Base packages are still missing: {', '.join(transaction['missing'])}")
+    summary["Base packages"] = f"Installed: {', '.join(transaction['installed'])}"
+    message(console, "OK", f"Installed base packages: {', '.join(transaction['installed'])}", "green")
+    return transaction["reboot"]
 
 
 def check_reboot(console, summary, needed):
@@ -539,7 +564,6 @@ def check_reboot(console, summary, needed):
 
 
 def install_profiles(profiles, active_profiles, console, summary):
-    console.print(Text(f"Active profiles: {', '.join(active_profiles) or 'none'}"))
     packages = list(dict.fromkeys(
         package for name in active_profiles for package in profiles[name]["packages"]
     ))
@@ -548,42 +572,35 @@ def install_profiles(profiles, active_profiles, console, summary):
         summary["Profile packages"] = "None requested"
         return
 
-    missing = missing_packages(packages)
-    if not missing:
+    transaction = package_transaction(packages, console, label="missing profile packages")
+    if transaction["status"] == "already":
         console.print("All requested profile packages are already installed.")
         summary["Profile packages"] = "Already installed"
         return
-
-    console.print(Text(f"Installing missing profile packages: {', '.join(missing)}"))
-    handoff(console)
-    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
-    if result.returncode not in (0, 102):
-        raise ValueError(f"Zypper exited with status {result.returncode}; review the transaction output above")
-    remaining = missing_packages(packages)
-    if remaining:
-        raise ValueError(f"Requested packages are still missing: {', '.join(remaining)}")
-    console.print(Text(f"Installed profile packages: {', '.join(missing)}"))
-    summary["Profile packages"] = f"Installed: {', '.join(missing)}"
+    if transaction["status"] == "failed":
+        raise ValueError(f"Zypper exited with status {transaction['returncode']}; review the transaction output above")
+    if transaction["missing"]:
+        raise ValueError(f"Requested packages are still missing: {', '.join(transaction['missing'])}")
+    console.print(Text(f"Installed profile packages: {', '.join(transaction['installed'])}"))
+    summary["Profile packages"] = f"Installed: {', '.join(transaction['installed'])}"
     reboot = subprocess.run([ZYPPER, "--quiet", "needs-rebooting"])
-    if result.returncode == 102 or reboot.returncode == 102:
+    if transaction["reboot"] or reboot.returncode == 102:
         summary["Reboot"] = "Recommended; reboot manually when ready"
         message(console, "WARNING", summary["Reboot"], "yellow")
     if reboot.returncode not in (0, 102):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
 
-def run_scripts(directory, active_profiles, console, summary, hardware_json=None, hardware_results=None):
+def run_scripts(directory, active_profiles, console, summary, hardware_json, hardware_results):
     scripts = sorted(entry for entry in directory.iterdir() if entry.suffix == ".sh" and entry.is_file())
     if not scripts:
         console.print("No shell scripts to run.")
         summary["Scripts"] = "None found"
         return
 
-    environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
-    if hardware_json is not None:
-        environment["INSTALLER_HARDWARE_JSON"] = str(hardware_json)
-    if hardware_results is not None:
-        environment["INSTALLER_HARDWARE_RESULTS"] = str(hardware_results)
+    environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles),
+                   "INSTALLER_HARDWARE_JSON": str(hardware_json),
+                   "INSTALLER_HARDWARE_RESULTS": str(hardware_results)}
     completed = []
     for index, script in enumerate(scripts, start=1):
         message(console, f"MODULE {index}/{len(scripts)}", f"{script.name} (output follows)")
@@ -717,7 +734,7 @@ def snapper_post(pre_number, description, summary):
     return False
 
 
-def install_hardware_packages(profiles, automatic_active, console, summary, results_path=None):
+def install_hardware_packages(profiles, automatic_active, console, summary, results_path):
     """Best-effort hardware packages: combined transaction, per-profile fallback.
 
     Returns (failed_profile_names, reboot_needed). Manual profile packages are
@@ -728,38 +745,36 @@ def install_hardware_packages(profiles, automatic_active, console, summary, resu
     if not all_packages:
         summary["Hardware packages"] = "None requested"
         return [], False
-    missing = missing_packages(all_packages)
-    if not missing:
+    transaction = package_transaction(all_packages, console, label="missing hardware packages", allow_missing=True)
+    if transaction["status"] == "already":
         summary["Hardware packages"] = "Already installed"
         return [], False
-    console.print(Text(f"Installing missing hardware packages: {', '.join(missing)}"))
-    handoff(console)
-    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
-    reboot = result.returncode == 102
-    if result.returncode in (0, 102) and not missing_packages(all_packages):
-        summary["Hardware packages"] = f"Installed: {', '.join(missing)}"
+    reboot = transaction["reboot"]
+    if transaction["status"] == "installed":
+        summary["Hardware packages"] = f"Installed: {', '.join(transaction['installed'])}"
         message(console, "OK", "Hardware packages installed.", "green")
         return [], reboot
-    if result.returncode in (0, 102):
+    if transaction["status"] == "incomplete":
         # Zypper reports success but some requested package is still absent.
         message(console, "WARNING", "Hardware package verification failed; configuration will be skipped for incomplete profiles.", "yellow")
         return list(automatic_active), reboot
-    if result.returncode != 104:
-        raise ValueError(f"Zypper exited with status {result.returncode}; hardware package transaction stopped")
+    if transaction["status"] == "failed":
+        raise ValueError(f"Zypper exited with status {transaction['returncode']}; hardware package transaction stopped")
+    missing = transaction["installed"] + transaction["missing"]
     message(console, "INFO", "Some hardware packages are unavailable; retrying profiles individually.")
     failed = []
     for name in automatic_active:
         pkgs = missing_packages(packages_by_profile[name])
         if not pkgs:
             continue
-        retry = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *pkgs])
-        reboot = reboot or retry.returncode == 102
-        if retry.returncode == 104:
+        retry = package_transaction(pkgs, console, label=f"hardware profile {name!r} packages", allow_missing=True)
+        reboot = reboot or retry["reboot"]
+        if retry["status"] == "missing":
             failed.append(name)
             record_hardware_result(results_path, name, "skipped", "packages unavailable")
             message(console, "INFO", f"Hardware profile {name!r} packages unavailable; its configuration is skipped.", "yellow")
-        elif retry.returncode not in (0, 102) or missing_packages(packages_by_profile[name]):
-            raise ValueError(f"Zypper exited with status {retry.returncode}; hardware package retry stopped")
+        elif retry["status"] not in ("installed", "already"):
+            raise ValueError(f"Zypper exited with status {retry.get('returncode', 0)}; hardware package retry stopped")
     still_missing = missing_packages(all_packages)
     installed = [p for p in missing if p not in still_missing]
     summary["Hardware packages"] = f"Installed: {', '.join(installed)}" if installed else "None installed"
@@ -835,40 +850,34 @@ def install_nvidia_driver(document, variant, console, summary, results_path):
     capabilities = document["capabilities"]
     if capabilities.get("gpu.nvidia") is not True:
         return False, False
-    if capabilities.get("gpu.inventory-complete") is not True:
-        record_hardware_result(results_path, "graphics", "warning", "graphics inventory incomplete; NVIDIA driver left unchanged")
-        message(console, "WARNING", "Graphics inventory is incomplete; NVIDIA driver left unchanged.", "yellow")
+
+    def warn(detail):
+        record_hardware_result(results_path, "graphics", "warning", detail)
+        message(console, "WARNING", detail, "yellow")
         return True, False
+
+    if capabilities.get("gpu.inventory-complete") is not True:
+        return warn("Graphics inventory is incomplete; NVIDIA driver left unchanged.")
 
     repositories = zypper_repositories()
     alias = official_nvidia_repository(variant, repositories)
     if alias is None:
         if variant != "tumbleweed":
-            record_hardware_result(results_path, "graphics", "warning", "official Slowroll NVIDIA repository definition still points to Tumbleweed; left unchanged")
-            message(console, "WARNING", "Official Slowroll NVIDIA repository definition points to Tumbleweed; NVIDIA driver left unchanged.", "yellow")
-            return True, False
+            return warn("Official Slowroll NVIDIA repository definition points to Tumbleweed; NVIDIA driver left unchanged.")
         repo_package = "openSUSE-repos-Tumbleweed-NVIDIA"
-        if missing_packages([repo_package]):
-            official = official_repositories(variant, repositories)
-            options = [item for name in official for item in ("--repo", name)]
-            console.print(Text(f"Installing NVIDIA repository definition: {repo_package}"))
-            handoff(console)
-            result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
-                                     "--no-force-resolution", "--", repo_package])
-            if result.returncode == 104:
-                record_hardware_result(results_path, "graphics", "warning", "official NVIDIA repository definition unavailable; driver left unchanged")
-                message(console, "WARNING", "Official NVIDIA repository definition is unavailable; driver left unchanged.", "yellow")
-                return True, False
-            if result.returncode not in (0, 102):
-                raise ValueError(f"Zypper exited with status {result.returncode}; NVIDIA repository setup stopped")
-            if missing_packages([repo_package]):
-                raise ValueError("NVIDIA repository definition is still missing after installation")
+        transaction = package_transaction(
+            [repo_package], console, label="NVIDIA repository definition",
+            options=official_repository_options(variant), no_refresh=True, allow_missing=True)
+        if transaction["status"] == "missing":
+            return warn("Official NVIDIA repository definition is unavailable; driver left unchanged.")
+        if transaction["status"] == "failed":
+            raise ValueError(f"Zypper exited with status {transaction['returncode']}; NVIDIA repository setup stopped")
+        if transaction["missing"]:
+            raise ValueError("NVIDIA repository definition is still missing after installation")
         repositories = zypper_repositories()
         alias = official_nvidia_repository(variant, repositories)
         if alias is None:
-            record_hardware_result(results_path, "graphics", "warning", "no verified official NVIDIA repository; driver left unchanged")
-            message(console, "WARNING", "No verified official NVIDIA repository is available; driver left unchanged.", "yellow")
-            return True, False
+            return warn("No verified official NVIDIA repository is available; driver left unchanged.")
 
     console.print(Text(f"Refreshing verified NVIDIA repository: {alias}"))
     handoff(console)
@@ -876,9 +885,7 @@ def install_nvidia_driver(document, variant, console, summary, results_path):
     if refreshed.returncode == 105:
         raise ValueError("NVIDIA repository refresh was interrupted")
     if refreshed.returncode != 0:
-        record_hardware_result(results_path, "graphics", "warning", "NVIDIA repository refresh failed; driver left unchanged")
-        message(console, "WARNING", "NVIDIA repository refresh failed; driver left unchanged.", "yellow")
-        return True, False
+        return warn("NVIDIA repository refresh failed; driver left unchanged.")
 
     try:
         dry_run = subprocess.run(
@@ -890,15 +897,11 @@ def install_nvidia_driver(document, variant, console, summary, results_path):
         candidates = [name for name in sorted(xml_package_names(ElementTree.fromstring(dry_run.stdout)))
                       if re.fullmatch(r"nvidia-open-driver-G[0-9]+-signed-kmp-meta", name)]
         if len(candidates) != 1:
-            record_hardware_result(results_path, "graphics", "warning", "native recommendations did not select one signed NVIDIA driver meta package")
-            message(console, "WARNING", "Native NVIDIA recommendations did not select one signed driver meta package; left unchanged.", "yellow")
-            return True, False
+            return warn("Native NVIDIA recommendations did not select one signed driver meta package; left unchanged.")
         meta = candidates[0]
         downloaded = download_zypper_package(meta, alias)
         if downloaded is None:
-            record_hardware_result(results_path, "graphics", "warning", "signed NVIDIA driver meta package unavailable")
-            message(console, "WARNING", "Signed NVIDIA driver meta package is unavailable; left unchanged.", "yellow")
-            return True, False
+            return warn("Signed NVIDIA driver meta package is unavailable; left unchanged.")
         cache, rpm_path = downloaded
         try:
             supplements = package_supplements(rpm_path)
@@ -908,40 +911,32 @@ def install_nvidia_driver(document, variant, console, summary, results_path):
                           if gpu.get("vendor") == "nvidia"]
         if not gpu_modaliases or any(not modalias for modalias in gpu_modaliases):
             raise ValueError("NVIDIA GPU modalias information is incomplete")
-        for modalias in gpu_modaliases:
-            if not any(fnmatchcase(modalias.lower(), pattern.lower()) for pattern in supplements):
-                record_hardware_result(results_path, "graphics", "warning",
-                                       f"native NVIDIA driver {meta} does not cover every visible NVIDIA GPU; left unchanged")
-                message(console, "WARNING", "Native NVIDIA driver does not cover every visible NVIDIA GPU; left unchanged.", "yellow")
-                return True, False
+        if any(not any(fnmatchcase(modalias.lower(), pattern.lower()) for pattern in supplements)
+               for modalias in gpu_modaliases):
+            return warn(f"Native NVIDIA driver {meta} does not cover every visible NVIDIA GPU; left unchanged.")
     except (ValueError, ElementTree.ParseError) as error:
-        record_hardware_result(results_path, "graphics", "warning", str(error))
-        message(console, "WARNING", f"NVIDIA driver selection failed: {error}", "yellow")
-        return True, False
+        return warn(f"NVIDIA driver selection failed: {error}")
 
-    if missing_packages([meta]):
-        console.print(Text(f"Installing NVIDIA driver via {meta}"))
-        handoff(console)
-        result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--repo", alias, "--", meta])
-        if result.returncode == 104:
-            record_hardware_result(results_path, "graphics", "warning", "signed NVIDIA driver package unavailable")
-            return True, False
-        if result.returncode not in (0, 102):
-            raise ValueError(f"Zypper exited with status {result.returncode}; NVIDIA driver transaction stopped")
-        if missing_packages([meta]):
-            raise ValueError("NVIDIA driver package is still missing after installation")
-        secure = "Secure Boot enabled; signed open KMP selected" if capabilities.get("firmware.secure-boot") is True else "signed open KMP selected"
-        summary["NVIDIA"] = f"Installed {meta}; {secure}"
-        message(console, "OK", summary["NVIDIA"], "green")
-        return False, True
-    summary["NVIDIA"] = "Already installed"
-    return False, False
+    transaction = package_transaction(
+        [meta], console, label=f"NVIDIA driver via {meta}", options=("--repo", alias), allow_missing=True)
+    if transaction["status"] == "missing":
+        return warn("Signed NVIDIA driver package is unavailable; left unchanged.")
+    if transaction["status"] == "failed":
+        raise ValueError(f"Zypper exited with status {transaction['returncode']}; NVIDIA driver transaction stopped")
+    if transaction["missing"]:
+        raise ValueError("NVIDIA driver package is still missing after installation")
+    if transaction["status"] == "already":
+        summary["NVIDIA"] = "Already installed"
+        return False, False
+    secure = "Secure Boot enabled; signed open KMP selected" if capabilities.get("firmware.secure-boot") is True else "signed open KMP selected"
+    summary["NVIDIA"] = f"Installed {meta}; {secure}"
+    message(console, "OK", summary["NVIDIA"], "green")
+    return False, True
 
 
-def install_native_firmware(variant, console, summary, results_path):
+def install_native_firmware(variant, console, summary):
     """Install only kernel-firmware packages selected by native modalias supplements."""
-    repositories = official_repositories(variant, zypper_repositories())
-    options = [item for name in repositories for item in ("--repo", name)]
+    options = official_repository_options(variant)
     result = subprocess.run(
         [ZYPPER, "--xmlout", "--no-refresh", "inr", "--no-recommends", "--dry-run", *options],
         capture_output=True, text=True,
@@ -960,22 +955,24 @@ def install_native_firmware(variant, console, summary, results_path):
     if not candidates:
         summary["Firmware packages"] = "No additional firmware recommended"
         return False, False
-    missing = missing_packages(candidates)
-    if not missing:
+    transaction = package_transaction(
+        candidates, console, label="hardware-matched firmware packages", options=options, allow_missing=True)
+    if transaction["status"] == "already":
         summary["Firmware packages"] = "Already installed"
         return False, False
-    console.print(Text(f"Installing hardware-matched firmware packages: {', '.join(missing)}"))
-    handoff(console)
-    install = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", *options, "--", *missing])
-    if install.returncode == 104:
+    if transaction["status"] == "missing":
         summary["Firmware packages"] = "Warning: some firmware packages unavailable; remaining configuration continues"
         message(console, "WARNING", summary["Firmware packages"], "yellow")
         return True, False
-    if install.returncode not in (0, 102):
-        raise ValueError(f"Zypper exited with status {install.returncode}; firmware transaction stopped")
-    summary["Firmware packages"] = f"Installed: {', '.join(missing)}"
+    if transaction["status"] == "failed":
+        raise ValueError(f"Zypper exited with status {transaction['returncode']}; firmware transaction stopped")
+    if transaction["status"] == "incomplete":
+        summary["Firmware packages"] = f"Warning: firmware packages still missing: {', '.join(transaction['missing'])}"
+        message(console, "WARNING", summary["Firmware packages"], "yellow")
+        return True, transaction["reboot"]
+    summary["Firmware packages"] = f"Installed: {', '.join(transaction['installed'])}"
     message(console, "OK", summary["Firmware packages"], "green")
-    return False, install.returncode == 102
+    return False, transaction["reboot"]
 
 
 def aggregate_hardware_results(results_path, console, summary):
@@ -1007,9 +1004,10 @@ def aggregate_hardware_results(results_path, console, summary):
     if not results:
         summary["Hardware configuration"] = "No hardware configuration reported"
         return malformed, False, False
-    summary["Hardware configuration"] = "\n".join(
-        f"{r['profile']}: {r['status']} - {r['detail']}" for r in results
-    )
+    visible = [r for r in results if not (r["status"] == "skipped" and r["detail"] == "profile not active")]
+    summary["Hardware configuration"] = ("\n".join(
+        f"{r['profile']}: {r['status']} - {r['detail']}" for r in visible
+    ) if visible else "No hardware changes reported")
     problems = [r for r in results if r["status"] in ("warning", "failed")]
     reboot = any(r["status"] == "reboot" for r in results)
     login = any(r["status"] == "login" for r in results)
@@ -1198,7 +1196,7 @@ def main():
             failed_auto, hardware_reboot = install_hardware_packages(
                 profiles, automatic_active, console, summary, hardware_results)
             firmware_warning, firmware_reboot = install_native_firmware(
-                variant, console, summary, hardware_results)
+                variant, console, summary)
             nvidia_warning, nvidia_reboot = install_nvidia_driver(
                 document, variant, console, summary, hardware_results)
         except (OSError, ValueError) as error:

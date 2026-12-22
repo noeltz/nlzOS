@@ -8,7 +8,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/common.sh"
 
 if ! profile_active audio; then
-    hardware_result audio skipped "audio profile not active"
+    hardware_result audio skipped "profile not active"
     exit 0
 fi
 require_packages audio pipewire pipewire-pulseaudio wireplumber || exit 0

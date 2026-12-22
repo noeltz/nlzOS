@@ -48,5 +48,5 @@ fi
 
 if ! profile_active kvm && ! profile_active vmware && ! profile_active virtualbox \
     && ! profile_active hyperv && ! profile_active spice && ! profile_active xen; then
-    hardware_result virtualization skipped "no guest integration profile active"
+    hardware_result virtualization skipped "profile not active"
 fi

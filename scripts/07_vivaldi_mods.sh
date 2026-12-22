@@ -77,7 +77,6 @@ def write(path, data):
     os.chmod(tmp, 0o600)
     os.chown(tmp, uid, gid)
     os.replace(tmp, path)
-    print("seeded " + path)
 
 
 def enable_experiment(state):

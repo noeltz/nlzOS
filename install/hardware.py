@@ -210,6 +210,48 @@ def root_filesystem():
     return None
 
 
+def edid_hdr_support(path):
+    """Read only EDID extension/block headers to find HDR static metadata."""
+    try:
+        with Path(path).open("rb") as edid:
+            edid.seek(126)
+            count = edid.read(1)
+            if len(count) != 1:
+                return None
+            extensions = count[0]
+            for index in range(1, extensions + 1):
+                edid.seek(128 * index)
+                head = edid.read(4)
+                if len(head) != 4:
+                    return None
+                if head[0] != 0x02:
+                    continue
+                dtd_offset = head[2]
+                end = dtd_offset if 4 <= dtd_offset <= 127 else 127
+                position = 4
+                while position < end:
+                    edid.seek(128 * index + position)
+                    block = edid.read(1)
+                    if len(block) != 1:
+                        return None
+                    if block[0] == 0:
+                        break
+                    tag, length = block[0] >> 5, block[0] & 0x1F
+                    if tag == 7:
+                        if length < 1:
+                            return None
+                        edid.seek(128 * index + position + 1)
+                        extended = edid.read(1)
+                        if len(extended) != 1:
+                            return None
+                        if extended[0] == 0x06:
+                            return True
+                    position += 1 + length
+            return False
+    except OSError:
+        return None
+
+
 def module_alias_patterns():
     """Return native module alias patterns when the running modules database is readable."""
     release = read_text("/proc/sys/kernel/osrelease")
@@ -229,6 +271,20 @@ def module_alias_patterns():
         return patterns
     return None
 
+
+
+def gpu_dedicated_memory(card):
+    if card is None:
+        return None
+    vram = read_int(card / "device" / "mem_info_vram_total")
+    if vram is not None:
+        return vram > 0
+    for path in (card / "device" / "lmem", card / "device" / "lmem_total",
+                 card / "device" / "gt" / "gt0" / "lmem",
+                 card / "device" / "gt" / "gt0" / "lmem_total"):
+        if exists(path) is True:
+            return True
+    return None
 
 class Detector:
     def __init__(self):
@@ -636,6 +692,20 @@ class Detector:
         self.set("memory.ecc", any_evidence(ecc, bool(ecc) and not incomplete))
         self.hardware.setdefault("memory", {})["modules"] = modules
 
+    def drm_card_for_slot(self, slot):
+        target = Path("/sys/bus/pci/devices") / slot
+        try:
+            target = target.resolve(strict=True)
+        except OSError:
+            return None
+        for card in self.entries("/sys/class/drm", "graphics", "card[0-9]*") or []:
+            try:
+                if (card / "device").resolve(strict=True) == target:
+                    return card
+            except OSError:
+                continue
+        return None
+
     def probe_gpu(self):
         display = self.pci_by_class(0x03)
         gpus = []
@@ -650,10 +720,13 @@ class Detector:
                 kind = "nvidia"
             elif vendor in (PCI_VIRTIO, PCI_QXL, PCI_VMWARE, PCI_VIRTUALBOX):
                 kind = "virtual"
+            card = self.drm_card_for_slot(dev["slot"])
+            boot_vga = {0: False, 1: True}.get(read_int(Path("/sys/bus/pci/devices") / dev["slot"] / "boot_vga"))
             gpus.append({
                 "vendor": kind, "slot": dev["slot"], "modalias": dev["modalias"],
-                "pci_id": pci_id(dev), "name": dev["name"],
+                "pci_id": pci_id(dev), "name": dev["name"], "subclass": dev["subclass"],
                 "driver": dev["driver"], "driver_bound": dev["driver_bound"],
+                "boot_vga": boot_vga, "dedicated_memory": gpu_dedicated_memory(card),
             })
         self.hardware["graphics"] = gpus
         self.set("gpu.inventory-complete", self._pci_complete and all(g["modalias"] for g in gpus))
@@ -670,6 +743,28 @@ class Detector:
             self.set("gpu.hybrid", True)
         else:
             self.set("gpu.hybrid", None)
+        discrete, integrated = [], []
+        for gpu in nonvirtual:
+            dedicated = gpu["dedicated_memory"]
+            if dedicated is True or gpu["subclass"] == 2:
+                discrete.append(True)
+                integrated.append(False)
+            elif (gpu["vendor"] == "intel" and gpu["driver"] in ("i915", "xe")
+                  and gpu["boot_vga"] is True and dedicated is not True):
+                discrete.append(False)
+                integrated.append(True)
+            elif (gpu["vendor"] == "amd" and gpu["driver"] in ("amdgpu", "radeon")
+                  and gpu["boot_vga"] is True and dedicated is False):
+                discrete.append(False)
+                integrated.append(True)
+            else:
+                discrete.append(None)
+                integrated.append(None)
+        complete = self._pci_complete
+        self.set("gpu.discrete", any(discrete) if any(v is True for v in discrete)
+                 else (False if complete and not any(v is None for v in discrete) else None))
+        self.set("gpu.integrated", any(integrated) if any(v is True for v in integrated)
+                 else (False if complete and not any(v is None for v in integrated) else None))
         self.set("gpu.driver-bound", self.pci_any(g["driver_bound"] for g in gpus))
         render = self.entries("/sys/class/drm", "graphics", "renderD*")
         if render is not None:
@@ -684,15 +779,23 @@ class Detector:
         if cards is None:
             return
         connectors = []
-        internal, external, vrr = [], [], []
+        internal, external, vrr, hdr = [], [], [], []
+        statuses_complete = True
         for card in cards:
             status = read_text(card / "status")
             name = card.name.split("-", 1)[1]
             connected = {"connected": True, "disconnected": False}.get(status)
+            if connected is None:
+                statuses_complete = False
             group = internal if name.startswith(("eDP", "DSI", "LVDS")) else external
             group.append(connected)
             vrr.append({"0": False, "1": True}.get(read_text(card / "vrr_capable")))
-            connectors.append({"connector": name, "status": status})
+            hdr_value = edid_hdr_support(card / "edid") if connected is True else False
+            if hdr_value is not None:
+                hdr.append(hdr_value)
+            elif connected is not False:
+                statuses_complete = False
+            connectors.append({"connector": name, "status": status, "hdr": hdr_value if connected is True else None})
         backlight = self.entries("/sys/class/backlight", "display")
         self.set("display.backlight", bool(backlight) if backlight is not None else None)
         self.hardware["display"] = {
@@ -702,6 +805,7 @@ class Detector:
         self.set("display.internal", any_evidence(internal))
         self.set("display.external", any_evidence(external))
         self.set("display.vrr", any_evidence(vrr, bool(vrr)))
+        self.set("display.hdr", any_evidence(hdr, statuses_complete))
 
     def probe_storage(self):
         code, out = run(["lsblk", "-Jl", "-o", "KNAME,TYPE,SIZE,ROTA,RM,TRAN,MODEL"])
@@ -786,7 +890,6 @@ class Detector:
         wwan = self.entries("/sys/class/wwan", "network")
         wwan_initialized = bool(wwan) if wwan is not None else None
         # Identify cellular controllers even before ModemManager/wwan sysfs exist.
-        wwan_drivers = {"qmi_wwan", "cdc_mbim", "iosm", "mhi_pci_generic"}
         wwan_controller = self.pci_any(d["driver"] in {"iosm", "mhi_pci_generic"} for d in self._pci) or self.usb_any(
             i["driver"] in {"qmi_wwan", "cdc_mbim"} or (i["class"] == 0x0A and i["protocol"] == 0x02)
             for d in self._usb for i in d["interfaces"])
@@ -804,7 +907,7 @@ class Detector:
                 if radios[radio]:
                     self.set(f"network.{key}-blocked", any_evidence(radios[radio]))
             if radios["wwan"]:
-                self.set("network.wwan", any_evidence([self.cap["network.wwan"], True]))
+                self.set("network.wwan", True)
         else:
             self.note("info", "network", "radio block status unavailable")
         self.hardware["network"] = {
@@ -865,10 +968,19 @@ class Detector:
         self.set("biometrics.fingerprint", any_evidence([bool(readers)], self._usb_complete and not uncertain))
         if uncertain and not readers:
             self.note("info", "biometrics", "USB product could not be identified as a fingerprint reader")
-        # Product identification does not establish libfprint support.
+        for reader in readers:
+            reader["supported"] = (reader["vendor"], reader["product"]) in ids
+        supported = [reader["supported"] for reader in readers]
+        if any(supported):
+            self.set("biometrics.fingerprint.supported", True)
+        elif not readers and self.cap["biometrics.fingerprint"] is False:
+            self.set("biometrics.fingerprint.supported", False)
+        elif readers:
+            self.set("biometrics.fingerprint.supported", None)
         self.hardware["biometrics"] = {
             "fingerprint_readers": [
-                {"usb_id": f"{d['vendor']}:{d['product']}", "name": d["name"]} for d in readers
+                {"usb_id": f"{d['vendor']}:{d['product']}", "name": d["name"],
+                 "supported": d["supported"]} for d in readers
             ],
         }
 
@@ -1003,7 +1115,7 @@ class Detector:
         for probe in probes:
             try:
                 probe()
-            except Exception:  # Never include exception text or raw device paths.
+            except (OSError, ValueError, KeyError, TypeError, RuntimeError):  # Never include raw exception details.
                 self.note("warning", probe.__name__.split("_", 1)[-1], "probe failed")
         return {"schema": SCHEMA, "hardware": self.hardware,
                 "capabilities": self.cap, "diagnostics": self.diagnostics}

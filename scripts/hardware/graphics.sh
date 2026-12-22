@@ -34,4 +34,4 @@ if profile_active hybrid-graphics; then
     fi
 fi
 
-reported graphics || reported hybrid-graphics || hardware_result graphics skipped "native graphics stack; no configuration required"
+reported graphics || reported hybrid-graphics || hardware_result graphics skipped "profile not active"

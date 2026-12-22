@@ -6,7 +6,7 @@ here=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)
 source "$here/common.sh"
 
 if ! profile_active fingerprint; then
-    hardware_result fingerprint skipped "fingerprint profile not active"
+    hardware_result fingerprint skipped "profile not active"
     exit 0
 fi
 require_packages fingerprint fprintd fprintd-pam || exit 0
