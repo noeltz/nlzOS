@@ -1054,6 +1054,8 @@ def main():
         console.rule(Text(f"SETUP {stage_number:02d} | {stage}", style="bold cyan"), style="magenta", characters="-")
 
     def stopped(stage, error, code=1):
+        if snapper_pre:
+            message(console, "INFO", f"Creating post-installation recovery snapshot for pre #{snapper_pre}...")
         if not snapper_post(snapper_pre, f"nlzOS: stopped at {stage}", summary):
             message(console, "WARNING", summary["Snapper"], "yellow")
         show_error(errors, stage, error)
@@ -1246,6 +1248,8 @@ def main():
         return stopped("User dotfiles", error)
 
     warn = flatpak_warning or hardware_warning
+    if snapper_pre:
+        message(console, "INFO", f"Creating post-installation recovery snapshot for pre #{snapper_pre}...")
     if not snapper_post(snapper_pre, "nlzOS: installation complete", summary):
         warn = True
         message(console, "WARNING", summary["Snapper"], "yellow")

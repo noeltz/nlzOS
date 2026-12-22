@@ -45,6 +45,7 @@ close_snapper() {
     local rc=$?
     if [[ -n ${NLZOS_SNAPPER_STATE:-} && -e ${NLZOS_SNAPPER_STATE:-} ]]; then
         rm -f -- "$NLZOS_SNAPPER_STATE"
+        status 'Creating post-installation recovery snapshot...' >&2
         if ! snapper create --type post --pre-number "$NLZOS_SNAPPER_PRE" \
             --cleanup-algorithm number --description "nlzOS: interrupted" >/dev/null 2>&1; then
             status 'WARNING: could not create the post-installation snapshot.' >&2
@@ -52,18 +53,23 @@ close_snapper() {
     fi
     exit "$rc"
 }
-if command -v snapper >/dev/null 2>&1 && snapper -c root list >/dev/null 2>&1; then
-    pre_number=$(snapper create --type pre --cleanup-algorithm number --print-number \
-        --description "nlzOS: before installation" 2>/dev/null) || pre_number=""
-    if [[ -n $pre_number ]]; then
-        export NLZOS_SNAPPER_PRE=$pre_number
-        export NLZOS_SNAPPER_STATE="/run/nlzos-snapper-$pre_number"
-        : > "$NLZOS_SNAPPER_STATE"
-        chmod 600 "$NLZOS_SNAPPER_STATE"
-        trap close_snapper EXIT
-        status "Recovery snapshot: pre #$pre_number"
+if command -v snapper >/dev/null 2>&1; then
+    status 'Checking Snapper recovery and creating pre-installation snapshot (this may take a few seconds)...'
+    if snapper -c root list >/dev/null 2>&1; then
+        pre_number=$(snapper create --type pre --cleanup-algorithm number --print-number \
+            --description "nlzOS: before installation" 2>/dev/null) || pre_number=""
+        if [[ -n $pre_number ]]; then
+            export NLZOS_SNAPPER_PRE=$pre_number
+            export NLZOS_SNAPPER_STATE="/run/nlzos-snapper-$pre_number"
+            : > "$NLZOS_SNAPPER_STATE"
+            chmod 600 "$NLZOS_SNAPPER_STATE"
+            trap close_snapper EXIT
+            status "Recovery snapshot: pre #$pre_number"
+        else
+            status 'WARNING: could not create a pre-installation snapshot; continuing without one.'
+        fi
     else
-        status 'WARNING: could not create a pre-installation snapshot; continuing without one.'
+        status 'WARNING: Snapper root configuration unavailable; continuing without a snapshot.'
     fi
 fi
 
