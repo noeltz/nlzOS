@@ -27,8 +27,6 @@ REPOSITORY_FLAGS = {
     "priority": "--priority",
 }
 REPOSITORY_BASEARCH = re.compile(r"\$(?:basearch(?![A-Za-z0-9_])|\{basearch\})")
-RUNTIME_PACKAGES = ("chezmoi", "git", "curl", "unzip", "fontconfig",
-                    "zram-generator", "xdg-user-dirs")
 VARIANTS = {"opensuse-tumbleweed": "tumbleweed", "opensuse-slowroll": "slowroll"}
 VARIANT_LABELS = {"tumbleweed": "openSUSE Tumbleweed", "slowroll": "openSUSE Slowroll"}
 VARIANT_TARGETS = {"tumbleweed": "openSUSE_Tumbleweed", "slowroll": "openSUSE_Slowroll"}
@@ -109,61 +107,45 @@ def system_variant():
     raise ValueError("Could not read the distribution ID from /etc/os-release")
 
 
-def repair_token_repositories(variant, repositories, console):
-    repaired = []
+def require_gpg(repo):
+    if repo.get("gpgcheck") != "1" or not any(
+        repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")
+    ):
+        raise ValueError(f"repository {repo.attrib['alias']!r} does not have GPG checking enabled; review its settings before rerunning")
+
+
+def official_repositories(variant, repositories):
+    label = VARIANT_LABELS[variant]
+    official = []
     for repo in repositories:
         alias = repo.attrib["alias"]
         urls = [item.text or "" for item in repo.findall("url")]
-        if not any(REPOSITORY_VARIANT.search(url) for url in urls):
+        if any(REPOSITORY_VARIANT.search(url) for url in urls):
+            raise ValueError(f"repository {alias!r} contains unresolved $opensuse_variant; review its URL before rerunning")
+        if repo.get("enabled") != "1":
             continue
-        if len(urls) != 1:
-            raise ValueError(f"repository {alias!r} has URL(s) {urls!r} containing the installer "
-                             f"variable $opensuse_variant; remove it with 'zypper removerepo {alias}' "
-                             "and rerun nlzOS")
-        # A literal $opensuse_variant can only come from an interrupted nlzOS run.
-        options = ["--gpgcheck" if repo.get("gpgcheck") == "1" else "--no-gpgcheck",
-                   "--name", repo.get("name", alias),
-                   "--enable" if repo.get("enabled") == "1" else "--disable",
-                   "--refresh" if repo.get("autorefresh") == "1" else "--no-refresh",
-                   "--priority", repo.get("priority", "99")]
-        console.print(Text(f"Repairing repository {alias}: resolving $opensuse_variant."))
-        subprocess.run([ZYPPER, "removerepo", "--", alias], check=True)
-        subprocess.run([ZYPPER, "addrepo", *options, "--",
-                        resolved_repository_url(urls[0], variant), alias], check=True)
-        repaired.append(alias)
-    return repaired
+        for url in urls:
+            match = BASE_REPOSITORY.fullmatch(url)
+            if not match:
+                continue
+            if (match.group(1) or match.group(2)) != variant:
+                raise ValueError(f"Enabled repository {alias!r} belongs to the wrong openSUSE variant for {label}")
+            require_gpg(repo)
+        if urls and all(OFFICIAL_REPOSITORY.fullmatch(url) for url in urls):
+            official.append(alias)
+    if not official:
+        raise ValueError(f"Enable an official {label} OSS or Update repository with GPG checking and rerun nlzOS")
+    return official
 
 
 def detect_system(console, summary):
     variant = system_variant()
-    label = VARIANT_LABELS[variant]
-    found = {name: set() for name in VARIANT_LABELS}
     repositories = zypper_repositories()
-    repaired = repair_token_repositories(variant, repositories, console)
-    for repo in repositories:
-        if repo.get("enabled") != "1":
-            continue
-        for item in repo.findall("url"):
-            match = BASE_REPOSITORY.fullmatch(item.text or "")
-            if match:
-                found[match.group(1) or match.group(2)].add(repo.attrib["alias"])
-
-    foreign = "slowroll" if variant == "tumbleweed" else "tumbleweed"
-    if found[foreign]:
-        raise ValueError(
-            f"Enabled {VARIANT_LABELS[foreign]} repositories are active on this {label} system: "
-            f"{', '.join(sorted(found[foreign]))}; finish the conversion with "
-            "opensuse-migration-tool or zypper dup before running nlzOS"
-        )
-    if not found[variant]:
-        raise ValueError(f"Enable an official {label} OSS or Update repository with GPG checking "
-                         "and rerun nlzOS")
-    detail = f"{label}\nOfficial repositories: {', '.join(sorted(found[variant]))}"
-    if repaired:
-        detail += f"\nRepaired repositories: {', '.join(repaired)}"
+    official = official_repositories(variant, repositories)
+    detail = f"{VARIANT_LABELS[variant]}\nOfficial repositories: {', '.join(sorted(official))}"
     summary["System"] = detail
     message(console, "OK", detail, "green")
-    return variant
+    return variant, repositories
 
 
 def string_list(value):
@@ -226,22 +208,22 @@ def caller_overlay():
 
     path = Path(account.pw_dir) / ".config" / "nlzOS" / "config.toml"
     try:
-        info = path.lstat()
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | os.O_NOCTTY)
     except FileNotFoundError:
         return None
-    if not stat.S_ISREG(info.st_mode):
-        raise ValueError(f"profile override {path} must be a regular file, not a symlink or directory")
-    if info.st_uid != account.pw_uid:
-        raise ValueError(f"profile override {path} must be owned by {user}")
-    if info.st_mode & 0o022:
-        raise ValueError(f"profile override {path} must not be group- or world-writable")
-    return path
+    with os.fdopen(fd, "rb") as file:
+        info = os.fstat(file.fileno())
+        if not stat.S_ISREG(info.st_mode):
+            raise ValueError(f"profile override {path} must be a regular file")
+        if info.st_uid != account.pw_uid:
+            raise ValueError(f"profile override {path} must be owned by {user}")
+        if info.st_mode & 0o022:
+            raise ValueError(f"profile override {path} must not be group- or world-writable")
+        return path, tomllib.load(file)
 
 
-def load_profile_override(path, profiles):
-    """Read the only key the override may set, and return its profile list."""
-    with path.open("rb") as file:
-        overlay = tomllib.load(file)
+def load_profile_override(path, overlay, profiles):
+    """Validate the only key the override may set and return its profile list."""
     extra = set(overlay) - {"default_profiles"}
     if extra:
         raise ValueError(f"{path} may only set default_profiles, found {', '.join(sorted(extra))}")
@@ -259,13 +241,16 @@ def load_profile_override(path, profiles):
     return defaults
 
 
-def load_config(path, override_path=None):
+def load_config(path, override=None):
     with path.open("rb") as file:
         config = tomllib.load(file)
 
     directory = config.get("script_directory")
     if not isinstance(directory, str) or not directory.strip():
         raise ValueError("script_directory must be a non-empty path string")
+    directory = (path.parent / directory).resolve()
+    if not directory.is_dir():
+        raise ValueError(f"script_directory is not an existing directory: {directory}")
 
     repositories = config.get("repositories")
     validate_repositories(repositories)
@@ -293,8 +278,10 @@ def load_config(path, override_path=None):
         if name not in profiles:
             raise ValueError(f"default_profiles references unknown profile {name!r}")
 
-    if override_path is not None:
-        defaults = load_profile_override(override_path, profiles)
+    if "base" not in defaults or profiles["base"].get("detection"):
+        raise ValueError("default_profiles must include a selectable base profile")
+    if override is not None:
+        defaults = load_profile_override(*override, profiles)
 
     usb_ids = config.get("fingerprint_usb_ids", [])
     if not string_list(usb_ids) or any(not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", item) for item in usb_ids):
@@ -315,7 +302,10 @@ def load_config(path, override_path=None):
     ):
         raise ValueError("flatpak apps must be a list of plain application IDs")
 
-    return (path.parent / directory).resolve(), repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip(), list(dict.fromkeys(apps))
+    if directory == DEFAULT_CONFIG.parent / "scripts" and "desktop" in defaults and not (directory / "03_desktop.sh").is_file():
+        raise ValueError(f"Missing bundled desktop script: {directory / '03_desktop.sh'}")
+
+    return directory, repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip(), list(dict.fromkeys(apps))
 
 
 def detect_hardware(usb_ids, console, summary):
@@ -389,13 +379,8 @@ def normalized_repository_url(url, variant):
     return url.rstrip("/")
 
 
-def reconcile_repositories(repositories, variant, console, summary):
-    if not repositories:
-        console.print("No additional repositories configured.")
-        summary["Repositories"] = "None configured"
-        return
-
-    current = {repo.attrib["alias"]: repo for repo in zypper_repositories()}
+def check_repository_aliases(repositories, variant, installed):
+    current = {repo.attrib["alias"]: repo for repo in installed}
 
     # Check every existing alias before making any changes.
     for desired in repositories:
@@ -409,11 +394,18 @@ def reconcile_repositories(repositories, variant, console, summary):
                 != [normalized_repository_url(url, variant)]):
             raise ValueError(f"repository {alias!r} has URL(s) {urls!r}, but the configuration resolves to "
                              f"{resolved_repository_url(url, variant)!r}; no source was changed")
-        if repo.get("gpgcheck") != "1" or not any(
-            repo.get(field) == "1" for field in ("repo_gpgcheck", "pkg_gpgcheck")
-        ):
-            raise ValueError(f"repository {alias!r} does not have GPG checking enabled; review its settings before rerunning")
+        require_gpg(repo)
+    return current
 
+
+def reconcile_repositories(repositories, variant, console, summary):
+    if not repositories:
+        console.print("No additional repositories configured.")
+        summary["Repositories"] = "None configured"
+        return
+
+    # The upgrade may have changed repository definitions since preflight.
+    current = check_repository_aliases(repositories, variant, zypper_repositories())
     refresh = []
     changes_made = []
     for desired in repositories:
@@ -459,15 +451,6 @@ def reconcile_repositories(repositories, variant, console, summary):
         summary["Repositories"] = "Already correct"
 
 
-def official_repositories():
-    return [
-        repo.attrib["alias"]
-        for repo in zypper_repositories()
-        if repo.get("enabled") == "1"
-        and any(OFFICIAL_REPOSITORY.fullmatch(item.text or "") for item in repo.findall("url"))
-    ]
-
-
 def missing_packages(packages):
     result = subprocess.run(
         ["/usr/bin/rpm", "-qa", "--queryformat", "%{NAME}\n"],
@@ -498,29 +481,26 @@ def upgrade_system(console, summary):
     return result.returncode == 102
 
 
-def install_runtime(variant, console, summary):
-    packages = missing_packages(RUNTIME_PACKAGES)
+def install_base(variant, base_packages, console, summary):
+    packages = missing_packages(base_packages)
     if not packages:
-        summary["Runtime packages"] = "Already installed"
-        message(console, "OK", "Runtime packages are already installed.", "green")
+        summary["Base packages"] = "Already installed"
+        message(console, "OK", "Base packages are already installed.", "green")
         return False
 
-    repositories = official_repositories()
-    if not repositories:
-        raise ValueError(f"Enable an official {VARIANT_LABELS[variant]} OSS or Update repository "
-                         "with GPG checking and rerun nlzOS")
+    repositories = official_repositories(variant, zypper_repositories())
     options = [item for alias in repositories for item in ("--repo", alias)]
-    console.print(Text(f"Installing missing runtime packages: {', '.join(packages)}"))
+    console.print(Text(f"Installing missing base packages: {', '.join(packages)}"))
     handoff(console)
     result = subprocess.run([ZYPPER, "--no-refresh", "install", *options, "--name",
                              "--no-force-resolution", "--", *packages])
     if result.returncode not in (0, 102):
         raise ValueError(f"Zypper exited with status {result.returncode}; review the output above")
-    remaining = missing_packages(RUNTIME_PACKAGES)
+    remaining = missing_packages(base_packages)
     if remaining:
-        raise ValueError(f"Runtime packages are still missing: {', '.join(remaining)}")
-    summary["Runtime packages"] = f"Installed: {', '.join(packages)}"
-    message(console, "OK", f"Installed runtime packages: {', '.join(packages)}", "green")
+        raise ValueError(f"Base packages are still missing: {', '.join(remaining)}")
+    summary["Base packages"] = f"Installed: {', '.join(packages)}"
+    message(console, "OK", f"Installed base packages: {', '.join(packages)}", "green")
     return result.returncode == 102
 
 
@@ -701,7 +681,7 @@ def main():
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
     summary = dict.fromkeys((
-        "System", "Repository refresh", "Distribution upgrade", "Runtime packages", "Reboot",
+        "System", "Repository refresh", "Distribution upgrade", "Base packages", "Reboot",
         "Repositories", "Hardware", "Active profiles", "Profile packages",
         "Scripts", "User applications", "User dotfiles",
     ), "Not reached")
@@ -726,11 +706,26 @@ def main():
 
     heading("System detection")
     try:
-        variant = detect_system(console, summary)
+        variant, installed = detect_system(console, summary)
     except subprocess.CalledProcessError as error:
         return stopped("System detection", f"Zypper exited with status {error.returncode}. Review its output.")
-    except (OSError, ValueError, ElementTree.ParseError) as error:
+    except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
         return stopped("System detection", error)
+
+    heading("Configuration")
+    try:
+        path = (args.config or DEFAULT_CONFIG).resolve()
+        overrides = caller_overlay()
+        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(
+            path, overrides)
+        check_repository_aliases(repositories, variant, installed)
+    except (OSError, ValueError, RuntimeError, KeyError) as error:
+        return stopped("Configuration", f"could not validate {args.config or DEFAULT_CONFIG}: {error}", 2)
+
+    message(console, "OK", f"Configuration loaded: {path}", "green")
+    if overrides:
+        message(console, "OK", f"Profile override: {overrides[0]}", "green")
+    message(console, "PATH", f"Script directory: {script_directory}")
 
     heading("Repository refresh")
     try:
@@ -746,13 +741,13 @@ def main():
     except (OSError, ValueError) as error:
         return stopped("Distribution upgrade", error)
 
-    heading("Runtime packages")
+    heading("Base packages")
     try:
-        reboot_needed = install_runtime(variant, console, summary) or reboot_needed
+        reboot_needed = install_base(variant, profiles["base"]["packages"], console, summary) or reboot_needed
     except subprocess.CalledProcessError as error:
-        return stopped("Runtime packages", f"Zypper exited with status {error.returncode}. Review its output.")
-    except (OSError, ValueError, ElementTree.ParseError) as error:
-        return stopped("Runtime packages", error)
+        return stopped("Base packages", f"Zypper exited with status {error.returncode}. Review its output.")
+    except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
+        return stopped("Base packages", error)
 
     heading("Reboot check")
     try:
@@ -760,19 +755,6 @@ def main():
     except (OSError, ValueError) as error:
         return stopped("Reboot check", error)
 
-    heading("Configuration")
-    try:
-        path = (args.config or DEFAULT_CONFIG).resolve()
-        overrides = caller_overlay()
-        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(
-            path, overrides)
-    except (OSError, ValueError, RuntimeError) as error:
-        return stopped("Configuration", f"could not load {args.config or DEFAULT_CONFIG}: {error}", 2)
-
-    message(console, "OK", f"Configuration loaded: {path}", "green")
-    if overrides:
-        message(console, "OK", f"Profile override: {overrides}", "green")
-    message(console, "PATH", f"Script directory: {script_directory}")
     heading("Repositories")
     summary["Repositories"] = "No changes confirmed"
     try:
@@ -796,7 +778,7 @@ def main():
     message(console, "PROFILES", summary["Active profiles"])
     bundled_script_directory = DEFAULT_CONFIG.parent / "scripts"
     desktop_script = bundled_script_directory / "03_desktop.sh"
-    if "desktop" in active_profiles and script_directory == bundled_script_directory and desktop_script.is_file():
+    if "desktop" in active_profiles and script_directory == bundled_script_directory:
         heading("Desktop preflight")
         environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
         try:

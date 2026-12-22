@@ -71,7 +71,9 @@ if (( ${#runtime[@]} )); then
     [[ -n $official_repos ]] ||
         fail 1 "Enable an official ${variant^} OSS or Update repository with GPG checking and rerun nlzOS."
     repo_args=()
+    refresh_repos=()
     while IFS= read -r number; do
+        refresh_repos+=("$number")
         repo_args+=(--repo "$number")
     done <<< "$official_repos"
 
@@ -80,7 +82,7 @@ if (( ${#runtime[@]} )); then
         --no-force-resolution -- "${runtime[@]}" || runtime_status=$?
     if (( runtime_status != 0 )); then
         status 'Repository metadata is stale; refreshing before the runtime install.'
-        "$zypper" refresh ||
+        "$zypper" refresh -- "${refresh_repos[@]}" ||
             fail "$?" 'Repository refresh failed while preparing the installer runtime.'
         runtime_status=0
         "$zypper" --quiet --no-refresh install "${repo_args[@]}" \

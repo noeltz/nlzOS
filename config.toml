@@ -21,12 +21,15 @@ enabled = true
 autorefresh = true
 
 [profiles.base]
-packages = ["jq", "micro-editor", "ripgrep", "rsync", "curl",]
+packages = [
+    "jq", "micro-editor", "ripgrep", "rsync", "curl", "chezmoi", "git",
+    "unzip", "fontconfig", "zram-generator", "xdg-user-dirs",
+]
 
 [profiles.desktop]
 packages = [
     "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin",
-    "cava", "cups-pk-helper", "dejavu-fonts", "fontconfig", "unzip",
+    "cava", "cups-pk-helper", "dejavu-fonts",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "kf6-kimageformats", "libwayland-server0",
     "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "upower", "zsh",
@@ -45,13 +48,13 @@ packages = [
 
 [profiles.cli]
 packages = [
-    "bat", "btop", "curl", "dust", "eza", "fastfetch", "fd", "fzf", "git", "less",
+    "bat", "btop", "dust", "eza", "fastfetch", "fd", "fzf", "less",
     "openssh-clients", "sheldon", "starship", "tealdeer",
-    "unzip", "zoxide", "zsh", "gh",
+    "zoxide", "zsh", "gh",
 ]
 
 [profiles.development]
-packages = ["git", "ShellCheck"]
+packages = ["ShellCheck"]
 
 [profiles.gaming]
 packages = ["steam"]

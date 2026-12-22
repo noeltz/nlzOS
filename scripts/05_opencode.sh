@@ -1,12 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# OpenCode is a per-user terminal tool; install it for the CLI profile.
-case " ${INSTALLER_ACTIVE_PROFILES:-} " in
-    *' cli '*) ;;
-    *) exit 0 ;;
-esac
-
 fail() {
     printf 'OpenCode: %s\n' "$*" >&2
     exit 1
@@ -14,6 +8,8 @@ fail() {
 
 # The scripts stage runs as root; the official installer writes to $HOME.
 if (( EUID == 0 )); then
+    # sudo filters the profile list before the user-side re-exec.
+    [[ " ${INSTALLER_ACTIVE_PROFILES:-} " == *' cli '* ]] || exit 0
     if [[ -z ${SUDO_USER:-} || ${SUDO_UID:-0} == 0 ]]; then
         printf 'OpenCode skipped: no non-root sudo caller.\n'
         exit 0

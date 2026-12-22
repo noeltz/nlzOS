@@ -53,12 +53,12 @@ sudo ./install/install.sh --config /path/to/config.toml
 | Stage | What happens |
 |---|---|
 | System detection | Identifies Tumbleweed or Slowroll from `/etc/os-release` and its enabled official repositories; refuses a system whose official repositories belong to the other variant. |
+| Configuration | Validates the selected TOML, sudo caller's profile override (also with `--config`), script directory and existing configured repository aliases. |
 | Repository refresh | Refreshes every enabled repository once. |
 | Distribution upgrade | Runs `zypper dup --no-force-resolution`; exit status 102 is accepted. |
-| Runtime packages | Installs missing runtime dependencies from official Tumbleweed or Slowroll OSS and Update repositories. |
+| Base packages | Installs missing `base` packages from official Tumbleweed or Slowroll OSS and Update repositories. |
 | Reboot check | Asks Zypper whether a reboot is recommended. |
-| Configuration | Loads and validates the TOML file, merging the sudo caller's profile override when no `--config` is given. |
-| Repositories | Adds or updates configured repositories; refuses alias, URL, or GPG mismatches without changing sources. |
+| Repositories | Rechecks existing aliases after the upgrade, then adds or updates configured repositories. |
 | Hardware and profiles | Detects virtual machines, laptop chassis, and fingerprint readers, then activates matching profiles. |
 | Desktop preflight | Runs the bundled desktop script read-only before desktop packages, when applicable. |
 | Profile packages | Installs missing packages for the active profiles in one transaction. |
@@ -98,7 +98,7 @@ by default. Activate one by adding its name to `default_profiles` in a copy
 of `config.toml` and installing with `--config`, or pick it in the
 `nlzOS Profiles` entry of `nlzOS-cc`.
 
-- `development` requests `git` and `ShellCheck`. Docker and Zed are not
+- `development` adds `ShellCheck`; Git is already in `base`. Docker and Zed are not
   included.
 - `gaming` requests `steam` from the official Tumbleweed or Slowroll Non-OSS
   repository, which must already be enabled. nlzOS does not add it or
@@ -166,14 +166,19 @@ an unfinished conversion. Complete the switch with
 `opensuse-migration-tool` (or by running `zypper dup` against the target
 repositories) before running nlzOS.
 
-A repository URL that still contains the literal `$opensuse_variant` token,
-which can only come from an interrupted earlier run, is rewritten by the
-detection stage to the resolved URL with its other settings preserved.
+Detection requires an enabled official OSS or Update repository and refuses
+recognized enabled official repositories without GPG checking. A literal
+`$opensuse_variant` in an installed repository URL stops the run, even if
+the repository is disabled. Detection never changes repositories.
 
 ### Package profiles
 
-The default profiles are `base` (`jq`, `micro-editor`, `ripgrep`, `rsync`),
-`cli`, and `desktop`. See `config.toml` for the full package lists.
+The default profiles are `base`, `cli`, and `desktop`. Every configuration
+and override must select `base`, which cannot have hardware detection.
+`base` owns the tools the installer and hooks need, including Git, chezmoi,
+curl, unzip, fontconfig, zram-generator and xdg-user-dirs. Keeping these in
+`config.toml` also keeps them out of ControlCenter's removal proposals.
+Custom configurations must keep the tools their scripts need in `base`.
 
 The `desktop` profile installs Niri, Noctalia, tuigreet, the KDE Polkit
 authentication agent, and greetd with `greetd-branding-upstream` to ensure
@@ -320,8 +325,8 @@ The bundled `08_nlzos_cc.sh` installs nlzOS-cc for the non-root sudo caller on
 every run: it downloads nlzOS-cc `main`, builds it with the host Go toolchain
 when one exists (otherwise the current Go from go.dev, so the system gains no
 package), and runs the project's `scripts/install-dev.sh`. That writes
-`nlz` to `~/.local/bin` and seeds `~/.config/nlz/plugins`, so one installer pass
-leaves a working control centre.
+`nlz` to `~/.local/bin` and replaces bundled plugins in `~/.config/nlz/plugins`
+on every run. Put local plugins under different filenames.
 
 ### User applications
 
@@ -395,11 +400,13 @@ without a usable output and leave the console black.
 A short Bash prelude installs Python (3.11 or newer) and Rich when they are
 missing, then hands off to the Rich installer. It requests the distribution's
 default Python flavor through the `python3-base` and `python3-rich`
-capabilities instead of pinning a version. The prelude uses the machine's
-enabled repositories and existing signature settings.
+capabilities instead of pinning a version. This happens before Python can
+validate the configuration. The prelude restricts installation and any
+retry refresh to enabled, GPG-checked official OSS and Update repositories
+for the detected variant.
 
-The Python bootstrap then installs the remaining runtime and
-dotfiles/module dependencies. Nothing imports arbitrary keys automatically
+After the distribution upgrade, Python installs the `base` profile before
+adding configured repositories. Nothing imports arbitrary keys automatically
 or forces conflict resolution. All missing bootstrap packages are installed
 only from enabled, GPG-checked repositories at the standard Tumbleweed or
 Slowroll OSS and Update URLs on `download.opensuse.org` or
@@ -505,7 +512,8 @@ palette sync runs as a UI mod instead. `07_vivaldi_mods.sh` installs
 `/usr/local/lib/nlzos/vivaldi-inject.sh`, which copies the dotfiles-managed
 mod into Vivaldi's resources and patches `window.html`, and a systemd path
 unit that re-applies the injection after Vivaldi updates or chezmoi
-changes. It also seeds the two settings the mod needs while Vivaldi is not
+changes. The injector runs as root and trusts the user's staged JavaScript.
+The installer also seeds the two settings the mod needs as root while Vivaldi is not
 running: the `vivaldi-css-mods` experiment in `Local State` and the
 `vivaldi.appearance.css_ui_mods_directory` preference in every profile, so
 first start works without the manual experiments toggle and folder picker
