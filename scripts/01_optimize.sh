@@ -72,31 +72,6 @@ EOF
     echo "Boot: $loader, 2-second menu and Plymouth disabled on next boot."
 }
 
-optimize_swap() {
-    local path own=/etc/systemd/zram-generator.conf.d/90-nlzos.conf
-    if [[ -r /sys/module/zswap/parameters/enabled && $(</sys/module/zswap/parameters/enabled) == Y ]]; then
-        echo 'Zram skipped: zswap is already enabled.'
-        return
-    fi
-    for path in /{etc,run,usr/local/lib,usr/lib}/systemd/zram-generator.conf{,.d/*.conf}; do
-        if [[ $path != "$own" && -s $path ]]; then
-            echo "Zram skipped: existing configuration at $path."
-            return
-        fi
-    done
-    if [[ ! -e $own ]] && grep -q '^/dev/zram' /proc/swaps; then
-        echo 'Zram skipped: an existing zram swap device is active.'
-        return
-    fi
-    write_config "$own" <<'EOF'
-[zram0]
-zram-size = ram / 2
-compression-algorithm = zstd
-swap-priority = 100
-EOF
-    echo 'Swap: zram configured for next boot; disk swap unchanged.'
-}
-
 disable_packagekit() {
     local transactions
     [[ $(systemctl show -p LoadState --value packagekit.service) != not-found ]] || return 0
@@ -123,26 +98,10 @@ optimize_snapper() {
     echo 'Snapper: retention configured; no cleanup run.'
 }
 
-configure_lid() {
-    local path=/etc/systemd/logind.conf.d/90-nlzos.conf
-    if cmp -s -- "$path" <(printf '[Login]\nHandleLidSwitch=ignore\nHandleLidSwitchExternalPower=ignore\n'); then
-        return
-    fi
-    write_config "$path" <<'EOF'
-[Login]
-HandleLidSwitch=ignore
-HandleLidSwitchExternalPower=ignore
-EOF
-    systemctl restart systemd-logind.service
-    echo 'Lid: suspend disabled; niri locks on lid close.'
-}
-
 optimize_boot
-optimize_swap
 disable_packagekit
 write_config /etc/zypp/zypp.conf.d/90-nlzos.conf <<'EOF'
 [main]
 download.max_concurrent_connections = 10
 EOF
 optimize_snapper
-configure_lid

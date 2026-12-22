@@ -24,15 +24,17 @@ autorefresh = true
 packages = [
     "jq", "micro-editor", "ripgrep", "rsync", "curl", "chezmoi", "git",
     "unzip", "fontconfig", "zram-generator", "xdg-user-dirs",
+    # Hardware detection toolset required by install/hardware.py.
+    "pciutils", "usbutils", "dmidecode", "mokutil",
 ]
 
 [profiles.desktop]
 packages = [
-    "adw-gtk3-theme", "alacritty", "audacious", "bluez", "brave-origin",
+    "adw-gtk3-theme", "alacritty", "audacious", "brave-origin",
     "cava", "cups-pk-helper", "dejavu-fonts",
     "dbus-1-daemon", "dconf", "dolphin", "glib2-tools", "greetd", "greetd-branding-upstream",
     "gsettings-desktop-schemas", "kf6-kimageformats", "libwayland-server0",
-    "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "power-profiles-daemon", "qtengine", "tuigreet", "upower", "zsh",
+    "kitty", "mpv", "niri", "noctalia", "polkit-kde-agent-6", "qtengine", "tuigreet", "zsh",
     "xdg-desktop-portal", "xdg-desktop-portal-gtk", "xwayland-satellite",
     "MozillaFirefox", "ark", "gwenview", "kwrite", "okular",
     "kio-extras", "kio-fuse", "ffmpegthumbs", "kdegraphics-thumbnailers", "filelight",
@@ -41,8 +43,8 @@ packages = [
     "kdeconnect-kde", "plasma6-print-manager", "skanpage",
     "qt6ct", "kvantum-manager", "papirus-icon-theme", "nwg-look", "nwg-displays",
     "flatpak", "firewall-config", "xdg-desktop-portal-gnome", "xdg-desktop-portal-kde6",
-    "gnome-keyring", "gnome-keyring-pam", "pipewire", "pipewire-pulseaudio", "pipewire-alsa",
-    "wireplumber", "alsa-ucm-conf", "ffmpeg-8", "gstreamer-plugins-base", "gstreamer-plugins-good",
+    "gnome-keyring", "gnome-keyring-pam",
+    "ffmpeg-8", "gstreamer-plugins-base", "gstreamer-plugins-good",
     "gstreamer-plugins-bad", "gstreamer-plugins-ugly", "gstreamer-plugins-libav",
 ]
 
@@ -63,5 +65,63 @@ packages = ["steam"]
 packages = ["libvirt", "libvirt-daemon-driver-qemu", "virt-manager"]
 
 [profiles.kvm]
-detection = "kvm"
 packages = ["qemu-guest-agent"]
+detection.any = ["virtualization.kvm", "virtualization.qemu"]
+
+# --- Automatic hardware profiles (activated by install/hardware.py capabilities) ---
+
+[profiles.microcode-intel]
+packages = ["ucode-intel"]
+detection.all = ["environment.bare-metal", "cpu.intel"]
+
+[profiles.microcode-amd]
+packages = ["ucode-amd"]
+detection.all = ["environment.bare-metal", "cpu.amd"]
+
+[profiles.audio]
+packages = ["pipewire", "pipewire-pulseaudio", "pipewire-alsa", "wireplumber", "alsa-ucm-conf"]
+detection.all = ["audio.present"]
+
+[profiles.audio-sof]
+packages = ["sof-firmware"]
+detection.all = ["audio.sof"]
+
+[profiles.bluetooth]
+packages = ["bluez"]
+detection.all = ["network.bluetooth"]
+
+[profiles.wwan]
+packages = ["ModemManager"]
+detection.all = ["network.wwan"]
+
+[profiles.power-management]
+packages = ["power-profiles-daemon", "upower"]
+detection.all = ["power.battery"]
+
+[profiles.storage-nvme]
+packages = ["nvme-cli"]
+detection.all = ["storage.nvme"]
+
+[profiles.storage-smart]
+packages = ["smartmontools"]
+detection.any = ["storage.ssd", "storage.hdd"]
+
+[profiles.firmware-updates]
+packages = ["fwupd"]
+detection.all = ["environment.bare-metal"]
+
+[profiles.tpm]
+packages = ["tpm2.0-tools"]
+detection.all = ["firmware.tpm2"]
+
+[profiles.fingerprint]
+packages = ["fprintd", "fprintd-pam"]
+detection.all = ["biometrics.fingerprint"]
+
+[profiles.convertible-sensors]
+packages = ["iio-sensor-proxy"]
+detection.all = ["sensor.accelerometer"]
+
+[profiles.thunderbolt]
+packages = ["bolt"]
+detection.all = ["connectivity.thunderbolt"]

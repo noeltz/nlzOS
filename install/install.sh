@@ -41,6 +41,44 @@ installer_dir=$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P) ||
 [[ -r $installer_dir/main.py ]] ||
     fail 1 'The Python entry point is missing. Use the one-liner in the README or run from a checkout.'
 
+# Refuse unsafe installation targets before any host change.
+if command -v systemd-detect-virt >/dev/null 2>&1; then
+    container=$(systemd-detect-virt --container 2>/dev/null || true)
+    if [[ -n $container && $container != none ]]; then
+        fail 1 "Refusing to install inside a container ($container)."
+    fi
+    if systemd-detect-virt --chroot >/dev/null 2>&1; then
+        fail 1 'Refusing to install inside a chroot.'
+    fi
+fi
+if [[ -e /run/live || -e /run/initramfs/live ]]; then
+    fail 1 'Refusing to install on a live system.'
+fi
+if command -v findmnt >/dev/null 2>&1; then
+    root_fstype=$(findmnt -n -o FSTYPE / 2>/dev/null)
+    root_opts=$(findmnt -n -o OPTIONS / 2>/dev/null)
+    case $root_fstype in
+        overlay|squashfs|iso9660) fail 1 'Refusing to install on a live system.' ;;
+    esac
+    if [[ ,$root_opts, == *,ro,* ]]; then
+        fail 1 'Refusing to install on a read-only root filesystem.'
+    fi
+fi
+
+# Optional installer-wide recovery snapshot, opened before the first host change.
+# main.py closes the pair (post snapshot) on completion or failure.
+export NLZOS_SNAPPER_PRE=""
+if command -v snapper >/dev/null 2>&1 && snapper -c root list >/dev/null 2>&1; then
+    pre_number=$(snapper create --type pre --cleanup-algorithm number --print-number \
+        --description "nlzOS: before installation" 2>/dev/null) || pre_number=""
+    if [[ -n $pre_number ]]; then
+        export NLZOS_SNAPPER_PRE=$pre_number
+        status "Recovery snapshot: pre #$pre_number"
+    else
+        status 'WARNING: could not create a pre-installation snapshot; continuing without one.'
+    fi
+fi
+
 zypper=/usr/bin/zypper
 [[ -x $zypper ]] || fail 1 'Zypper is missing or not executable at /usr/bin/zypper.'
 

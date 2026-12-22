@@ -52,24 +52,29 @@ sudo ./install/install.sh --config /path/to/config.toml
 
 | Stage | What happens |
 |---|---|
-| System detection | Identifies Tumbleweed or Slowroll from `/etc/os-release` and its enabled official repositories; refuses a system whose official repositories belong to the other variant. |
+| System detection | Identifies Tumbleweed or Slowroll from `/etc/os-release` and its enabled official repositories; refuses a system whose official repositories belong to the other variant. Refuses unsafe targets (container, chroot, live media, read-only root) and opens a Snapper pre-installation snapshot when one is available. |
 | Configuration | Validates the selected TOML, sudo caller's profile override (also with `--config`), script directory and existing configured repository aliases. |
 | Repository refresh | Refreshes every enabled repository once. |
 | Distribution upgrade | Runs `zypper dup --no-force-resolution`; exit status 102 is accepted. |
-| Base packages | Installs missing `base` packages from official Tumbleweed or Slowroll OSS and Update repositories. |
+| Base packages | Installs missing `base` packages (including the hardware detection toolset) from official Tumbleweed or Slowroll OSS and Update repositories. |
 | Reboot check | Asks Zypper whether a reboot is recommended. |
 | Repositories | Rechecks existing aliases after the upgrade, then adds or updates configured repositories. |
-| Hardware and profiles | Detects virtual machines, laptop chassis, and fingerprint readers, then activates matching profiles. |
+| Hardware detection | Runs the standalone `install/hardware.py` detector and freezes a read-only hardware inventory and capability catalog, then evaluates the declarative profile rules. |
 | Desktop preflight | Runs the bundled desktop script read-only before desktop packages, when applicable. |
-| Profile packages | Installs missing packages for the active profiles in one transaction. |
-| Shell scripts | Runs `.sh` files from `script_directory` as root in filename order. |
+| Profile packages | Installs missing packages for the manually selected profiles in one transaction (mandatory). |
+| Hardware packages | Installs missing packages for the activated automatic hardware profiles, best effort with a per-profile fallback. |
+| Shell scripts | Runs `.sh` files from `script_directory` as root in filename order; `02_hardware.sh` dispatches the hardware configuration modules. |
 | User applications | Installs requested Flatpak apps for the sudo caller when desktop is active. |
 | User dotfiles | Applies public chezmoi defaults for the sudo caller. |
 
 A failure stops the run, shows a red `FAILED: stage` panel, and prints the
 summary of stages reached. The bootstrap runs inside Rich and uses the same
-failure panel as setup. The summary reports confirmed work only; the reboot
-row reflects Zypper's checks, not changes made by arbitrary shell scripts.
+failure panel as setup. Hardware configuration is best effort: an isolated
+module failure is recorded as a warning and does not stop the run. The summary
+reports confirmed work only; the reboot row reflects Zypper's checks and
+hardware results, not changes made by arbitrary shell scripts. A matching
+Snapper post-installation snapshot closes the pair on completion or failure
+when a pre-snapshot was opened.
 
 ## Daily usage
 
@@ -120,8 +125,8 @@ default_profiles = ["base", "desktop", "cli"]
 
 The installer merges only that key over whichever configuration it loads, the
 bundled one or one named with `--config`: the selection is the caller's choice,
-not part of the configuration. Profiles with `detection` are never written
-there: they activate themselves.
+not part of the configuration. Automatic (hardware-detected) profiles are never
+written there: they activate themselves.
 
 The installer refuses an override that is not a regular file (symlinks
 included), is not owned by the sudo caller, is group- or world-writable, sets
@@ -176,7 +181,8 @@ the repository is disabled. Detection never changes repositories.
 The default profiles are `base`, `cli`, and `desktop`. Every configuration
 and override must select `base`, which cannot have hardware detection.
 `base` owns the tools the installer and hooks need, including Git, chezmoi,
-curl, unzip, fontconfig, zram-generator and xdg-user-dirs. Keeping these in
+curl, unzip, fontconfig, zram-generator and xdg-user-dirs, plus the hardware
+detection toolset (pciutils, usbutils, dmidecode, mokutil). Keeping these in
 `config.toml` also keeps them out of ControlCenter's removal proposals.
 Custom configurations must keep the tools their scripts need in `base`.
 
@@ -201,25 +207,56 @@ force replacements.
 
 ### Automatic profiles
 
-Add `detection` to any profile to activate it when the hardware matches.
-Matches are combined with `default_profiles`. Supported identifiers are
-`virtualbox`, `vmware`, `kvm`, `hyperv`, `laptop`, and `fingerprint`.
+A profile with a `detection` table activates itself when the hardware matches;
+it is never written to the profile override and cannot be selected by hand.
+Matches are combined with `default_profiles`. Detection rules reference the
+capability catalog produced by `install/hardware.py` and use three groups:
+
+- `detection.all` — every listed capability must be proven present (`true`).
+- `detection.any` — at least one listed capability must be `true`.
+- `detection.none` — every listed capability must be proven absent (`false`).
+
+All specified groups must pass. A capability that is unknown (`null`) satisfies
+neither a positive nor a negative requirement, so uncertain hardware never
+activates a profile.
 
 ```toml
-[profiles.virtual-machine]
-detection = "kvm"
-packages = []
+[profiles.microcode-intel]
+packages = ["ucode-intel"]
+detection.all = ["environment.bare-metal", "cpu.intel"]
+
+[profiles.kvm]
+packages = ["qemu-guest-agent"]
+detection.any = ["virtualization.kvm", "virtualization.qemu"]
 ```
 
-Profiles may have empty package lists. Plain QEMU is not treated as KVM.
-Laptop detection uses the SMBIOS chassis type. Fingerprint detection is
-independent: set the top-level `fingerprint_usb_ids` list to known USB IDs
-in `vendor:product` hexadecimal format. A match indicates presence, not
-driver support; unlisted and non-USB readers do not activate the profile.
+The bundled automatic profiles cover CPU microcode, audio (PipeWire and Intel
+SOF firmware), Bluetooth, WWAN, battery power management, NVMe and SMART
+storage tools, firmware updates (fwupd), TPM 2.0 tools, fingerprint readers,
+convertible sensors, Thunderbolt, and the KVM guest agent. Hardware-specific
+packages live in these profiles rather than `desktop`, so they install only
+when the matching hardware is present.
 
-The bundled `kvm` profile installs `qemu-guest-agent` in KVM guests; the
-host must expose the guest-agent channel for it to be useful. No laptop or
-fingerprint packages are selected by default.
+### Hardware detection
+
+`install/hardware.py` is a standalone, read-only detector. It inventories the
+machine (CPU, memory, graphics, storage, network, input, sensors, audio,
+cameras, power, firmware, chassis, virtualization) and emits a normalized,
+three-state capability catalog (`true`/`false`/`null`) plus observational
+diagnostics. It never installs, configures, or changes the system, and it
+collects no unique identifiers (serials, UUIDs, MAC/IP addresses, SSIDs).
+
+Run it independently (root and the base detection toolset are required):
+
+```bash
+sudo ./install/hardware.py          # human-readable report
+sudo ./install/hardware.py --json   # machine-readable document
+```
+
+The installer runs it once after the base packages are installed, validates the
+document, and freezes it in a private temporary directory for the hardware
+configuration modules. Exit codes: 0 success, 1 detection failure, 2 missing
+root/tools or unsupported platform.
 
 ### Machine-readable configuration
 
@@ -236,10 +273,10 @@ Trimmed example, with keys sorted:
 {
   "default_profiles": ["base", "desktop", "cli"],
   "profiles": {
-    "base": {"detection": "", "packages": ["jq"]},
-    "kvm": {"detection": "kvm", "packages": ["qemu-guest-agent"]}
+    "base": {"automatic": false, "packages": ["jq"]},
+    "kvm": {"automatic": true, "packages": ["qemu-guest-agent"]}
   },
-  "schema": 1
+  "schema": 2
 }
 ```
 
@@ -247,11 +284,12 @@ The mode is read-only and unprivileged: it needs no root, no `SUDO_USER`,
 no TTY, no Zypper, and no Rich, and uses only the Python standard library.
 It validates the bundled `config.toml` or the file named with `--config`
 through the same loader the installer uses, and it never reads the caller's
-`~/.config/nlzOS/config.toml` profile override. `detection` is the raw
-configured string or an empty string, so each consumer derives which
-profiles are selectable and which activate themselves. Invalid or
-unreadable configuration prints `nlzOS: ...` on stderr and exits 2, with
-nothing on stdout.
+`~/.config/nlzOS/config.toml` profile override. Each profile carries an explicit
+`automatic` boolean; the detection rules themselves stay internal to the
+installer, so consumers only need to know which profiles are selectable and
+which activate themselves. A missing, null, or non-boolean `automatic` is
+rejected. Invalid or unreadable configuration prints `nlzOS: ...` on stderr and
+exits 2, with nothing on stdout.
 
 `nlzOS-cc` reads this document instead of re-implementing the configuration
 schema, so the format is a cross-repo contract with nlzOS-cc and both
@@ -297,9 +335,11 @@ initial `zypper dup` on later runs.
 ### Shell scripts
 
 The installer runs Bash modules in filename order: `01_optimize.sh`,
-`02_browser_theme.sh`, `02_vivaldi.sh`, `03_desktop.sh`,
-`04_xdg_user_dirs.sh`, `05_opencode.sh`, `06_services.sh`,
-`07_vivaldi_mods.sh`, and `08_nlzos_cc.sh`.
+`02_browser_theme.sh`, `02_hardware.sh`, `02_vivaldi.sh`, `03_desktop.sh`,
+`04_xdg_user_dirs.sh`, `05_opencode.sh`, `07_vivaldi_mods.sh`, and
+`08_nlzos_cc.sh`. `02_hardware.sh` dispatches the hardware configuration
+modules in `scripts/hardware/` (memory, power, networking, audio, storage,
+graphics, biometrics); that subdirectory is not scanned directly.
 
 After package setup, nlzOS runs the `.sh` files directly inside
 `script_directory` in filename order with Bash. Subdirectories are ignored.
@@ -307,7 +347,10 @@ Scripts run as root with the installer's working directory unchanged; use
 only trusted scripts.
 
 `INSTALLER_ACTIVE_PROFILES` contains the selected names separated by spaces
-(for example, `base kvm`). Profile names cannot contain whitespace.
+(for example, `base kvm`). Profile names cannot contain whitespace. Hardware
+modules also receive `INSTALLER_HARDWARE_JSON` (the frozen hardware inventory)
+and `INSTALLER_HARDWARE_RESULTS` (a JSONL file where they record structured
+results for the installer summary).
 
 Scripts run on every execution and must handle repeat runs themselves. A
 nonzero exit stops the installer before the next script. The configured
@@ -574,35 +617,47 @@ initialization still runs independently.
 
 The bundled `scripts/01_optimize.sh` runs on every default installation. It
 configures a visible two-second boot menu and disables Plymouth on supported
-installations (systemd-boot, GRUB2-BLS, and classic GRUB2). It configures
-zram for the next boot unless zswap or custom zram is already in use, and
-leaves disk swap intact. It masks PackageKit when present and idle, sets
-Zypper's download concurrency to 10 for future operations, and configures
-Snapper root retention (10 ordinary, 4 important, 30-minute minimum age).
-It does not delete snapshots or change vendor or recommendation policy.
+installations (systemd-boot, GRUB2-BLS, and classic GRUB2). It masks PackageKit
+when present and idle, sets Zypper's download concurrency to 10 for future
+operations, and configures Snapper root retention (10 ordinary, 4 important,
+30-minute minimum age). It does not delete snapshots or change vendor or
+recommendation policy. ZRAM and lid handling are handled by the hardware
+modules (see Hardware configuration).
 
-## System services
+## Hardware configuration
 
-`06_services.sh` runs on desktop installs after the packages and desktop
-configuration are in place. It enables hardware-dependent services and
-verifies them:
+`02_hardware.sh` dispatches the modules in `scripts/hardware/` after package
+setup. Each module is driven by the activated hardware profiles and the frozen
+hardware inventory, is best effort, and records a structured result for the
+summary. An isolated module failure is a warning, not a fatal error.
 
-- Bluetooth: when `/sys/class/bluetooth` reports an adapter, the script
-  enables and starts `bluetooth.service`. If `bluetoothctl show` does not
-  report `Powered: yes`, it unblocks rfkill and powers the adapter on,
-  warning if it stays off. Without an adapter Bluetooth is skipped.
-- Power: with a battery (`/sys/class/power_supply/BAT*`), the script enables
-  and starts `upower.service` and `power-profiles-daemon.service`, then
-  checks that `upower -e` reports a battery device. Desktops without a
-  battery are skipped.
-- PipeWire: `pipewire.socket`, `pipewire-pulse.socket`, and
-  `wireplumber.service` are enabled for all users, so audio starts with the
-  first login.
+- Memory: configures ZRAM (half of RAM, capped at 8 GiB, zstd, priority 100)
+  for the next boot unless zswap or an unmanaged zram configuration is already
+  in use; disk swap is left intact.
+- Power: on hardware with a physical lid switch, sets logind to ignore the lid
+  for suspend (Noctalia locks on close), even when docked. With a battery,
+  enables `upower.service` and `power-profiles-daemon.service`.
+- Networking: enables `bluetooth.service` and, when a cellular modem is present,
+  `ModemManager.service`. Existing radio state is preserved — no forced rfkill
+  unblock, power-on, or cellular connection setup.
+- Audio: enables the PipeWire sockets and WirePlumber for all users so audio
+  starts with the first login.
+- Storage: enables `fstrim.timer` for periodic TRIM when discard is supported.
+- Graphics: Intel and AMD use the native kernel + Mesa stack. For NVIDIA
+  (Turing and newer), provisions the official NVIDIA repository and installs the
+  signed open kernel-module driver (Secure Boot works without MOK enrollment).
+  This NVIDIA automation is not yet verified on NVIDIA hardware; pre-Turing GPUs
+  are left as a manual step.
+- Biometrics: with a fingerprint reader, installs fprintd and wires
+  `pam_fprintd.so` as `sufficient` (password always falls back) into per-service
+  PAM overrides for `sudo`, `sudo-i`, and `polkit-1`. It never edits common-auth
+  or the greetd stack: Noctalia drives unlock natively, and the greeter stays
+  password-only so the login keyring auto-unlocks. Enrollment (`fprintd-enroll`)
+  is a manual per-user step.
 
-The `desktop` profile installs `bluez` and `upower` alongside the existing
-`power-profiles-daemon` and PipeWire packages. Missing packages and failing
-service commands stop the installer; verification problems are reported as
-warnings.
+The hardware packages (bluez, PipeWire, power management, etc.) are installed by
+the automatic hardware profiles, not `desktop`. Missing packages skip the
+affected module with a warning; verification problems are reported as warnings.
 
 ## Troubleshooting and recovery
 

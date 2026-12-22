@@ -7,9 +7,11 @@ import os
 from pathlib import Path
 import pwd
 import re
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import tomllib
 from urllib.parse import urlsplit
 from xml.etree import ElementTree
@@ -17,9 +19,8 @@ from xml.etree import ElementTree
 
 ZYPPER = "/usr/bin/zypper"
 DEFAULT_CONFIG = Path(__file__).resolve().parents[1] / "config.toml"
-VM_DETECTIONS = {"oracle": "virtualbox", "vmware": "vmware", "kvm": "kvm", "microsoft": "hyperv"}
-DETECTIONS = {"laptop", "fingerprint", *VM_DETECTIONS.values()}
-PORTABLE_CHASSIS = {8, 9, 10, 14, 30, 31, 32}
+HARDWARE_DETECTOR = Path(__file__).resolve().with_name("hardware.py")
+DETECTION_GROUPS = ("all", "any", "none")
 REPOSITORY_FLAGS = {
     "name": "--name",
     "enabled": ("--disable", "--enable"),
@@ -241,6 +242,86 @@ def load_profile_override(path, overlay, profiles):
     return defaults
 
 
+def capability_catalog():
+    """Load the detector's capability catalog (its source of truth) without probing."""
+    import importlib.util
+    spec = importlib.util.spec_from_file_location("nlzos_hardware", HARDWARE_DETECTOR)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return frozenset(module.CAPABILITIES)
+
+
+def validate_detection(name, detection, catalog):
+    if not isinstance(detection, dict) or not detection:
+        raise ValueError(f"profile {name!r} detection must be a non-empty table")
+    unknown_groups = set(detection) - set(DETECTION_GROUPS)
+    if unknown_groups:
+        raise ValueError(f"profile {name!r} detection has unknown groups: {', '.join(sorted(unknown_groups))}")
+    seen = set()
+    for group in DETECTION_GROUPS:
+        if group not in detection:
+            continue
+        names = detection[group]
+        if not string_list(names) or not names:
+            raise ValueError(f"profile {name!r} detection.{group} must be a non-empty list of capability names")
+        for cap in names:
+            if cap not in catalog:
+                raise ValueError(f"profile {name!r} detection.{group} references unknown capability {cap!r}")
+            if cap in seen:
+                raise ValueError(f"profile {name!r} detection repeats capability {cap!r}")
+            seen.add(cap)
+
+
+def profile_is_automatic(profile):
+    return "detection" in profile
+
+
+def detection_matches(detection, capabilities):
+    for group in DETECTION_GROUPS:
+        names = detection.get(group)
+        if not names:
+            continue
+        values = [capabilities.get(name) for name in names]
+        if group == "all" and not all(value is True for value in values):
+            return False
+        if group == "any" and not any(value is True for value in values):
+            return False
+        if group == "none" and not all(value is False for value in values):
+            return False
+    return True
+
+
+def evaluate_profiles(profiles, defaults, capabilities):
+    active = list(defaults)
+    for name, profile in profiles.items():
+        detection = profile.get("detection")
+        if detection is not None and detection_matches(detection, capabilities):
+            active.append(name)
+    return list(dict.fromkeys(active))
+
+
+def run_detector():
+    result = subprocess.run([sys.executable, "-IB", str(HARDWARE_DETECTOR), "--json"],
+                            capture_output=True, text=True)
+    if result.returncode != 0:
+        raise ValueError(f"hardware detection failed (exit {result.returncode}): {result.stderr.strip()}")
+    try:
+        document = json.loads(result.stdout)
+    except ValueError as error:
+        raise ValueError(f"hardware detector returned invalid JSON: {error}")
+    if document.get("schema") != 1:
+        raise ValueError(f"unsupported hardware detector schema {document.get('schema')!r}")
+    capabilities = document.get("capabilities")
+    if not isinstance(capabilities, dict):
+        raise ValueError("hardware detector returned no capability catalog")
+    missing = capability_catalog() - set(capabilities)
+    if missing:
+        raise ValueError(f"hardware detector catalog incomplete: {', '.join(sorted(missing)[:5])}")
+    if any(value is not None and not isinstance(value, bool) for value in capabilities.values()):
+        raise ValueError("hardware detector capabilities must be tri-state")
+    return document
+
+
 def load_config(path, override=None):
     with path.open("rb") as file:
         config = tomllib.load(file)
@@ -258,6 +339,7 @@ def load_config(path, override=None):
     profiles = config.get("profiles")
     if not isinstance(profiles, dict):
         raise ValueError("profiles must be a table")
+    catalog = capability_catalog()
     for name, profile in profiles.items():
         if not name.strip() or not isinstance(profile, dict) or not string_list(profile.get("packages")):
             raise ValueError(f"profile {name!r} must have a name and a list of package names")
@@ -267,9 +349,7 @@ def load_config(path, override=None):
             if not re.fullmatch(r"[A-Za-z0-9_][A-Za-z0-9_+.-]*", package) or package.lower().endswith(".rpm"):
                 raise ValueError(f"profile {name!r} requires a plain RPM package name, not {package!r}")
         if "detection" in profile:
-            detection = profile["detection"]
-            if not isinstance(detection, str) or detection not in DETECTIONS:
-                raise ValueError(f"profile {name!r} has unsupported detection {detection!r}")
+            validate_detection(name, profile["detection"], catalog)
 
     defaults = config.get("default_profiles")
     if not string_list(defaults):
@@ -282,10 +362,6 @@ def load_config(path, override=None):
         raise ValueError("default_profiles must include a selectable base profile")
     if override is not None:
         defaults = load_profile_override(*override, profiles)
-
-    usb_ids = config.get("fingerprint_usb_ids", [])
-    if not string_list(usb_ids) or any(not re.fullmatch(r"[0-9a-fA-F]{4}:[0-9a-fA-F]{4}", item) for item in usb_ids):
-        raise ValueError("fingerprint_usb_ids must be a list of USB IDs in vendor:product hexadecimal format")
 
     dotfiles_repo = config.get("dotfiles_repo", "")
     if not isinstance(dotfiles_repo, str):
@@ -305,58 +381,7 @@ def load_config(path, override=None):
     if directory == DEFAULT_CONFIG.parent / "scripts" and "desktop" in defaults and not (directory / "03_desktop.sh").is_file():
         raise ValueError(f"Missing bundled desktop script: {directory / '03_desktop.sh'}")
 
-    return directory, repositories, profiles, defaults, {item.lower() for item in usb_ids}, dotfiles_repo.strip(), list(dict.fromkeys(apps))
-
-
-def detect_hardware(usb_ids, console, summary):
-    matches = set()
-    virtualization = "unavailable"
-    try:
-        result = subprocess.run(["/usr/bin/systemd-detect-virt", "--vm"], capture_output=True, text=True)
-        value = result.stdout.strip()
-        if result.returncode == 0 and value:
-            virtualization = value
-            if value in VM_DETECTIONS:
-                matches.add(VM_DETECTIONS[value])
-        elif result.returncode == 1 and value == "none":
-            virtualization = "none"
-    except OSError:
-        pass
-
-    laptop = "unavailable"
-    try:
-        chassis = int(Path("/sys/class/dmi/id/chassis_type").read_text().strip())
-        if chassis in PORTABLE_CHASSIS:
-            matches.add("laptop")
-            laptop = f"detected (chassis type {chassis})"
-        else:
-            laptop = f"not matched (chassis type {chassis})"
-    except (OSError, ValueError):
-        pass
-
-    fingerprint = "no USB IDs configured"
-    if usb_ids:
-        found = set()
-        try:
-            for device in Path("/sys/bus/usb/devices").iterdir():
-                try:
-                    vendor = (device / "idVendor").read_text().strip().lower()
-                    product = (device / "idProduct").read_text().strip().lower()
-                except (OSError, ValueError):
-                    continue
-                usb_id = f"{vendor}:{product}"
-                if usb_id in usb_ids:
-                    found.add(usb_id)
-            fingerprint = "no configured USB ID matched"
-        except OSError:
-            fingerprint = "USB device information unavailable"
-        if found:
-            matches.add("fingerprint")
-            fingerprint = f"matched USB IDs: {', '.join(sorted(found))}"
-
-    summary["Hardware"] = f"Virtualization: {virtualization}\nLaptop: {laptop}\nFingerprint: {fingerprint}"
-    message(console, "OK", summary["Hardware"], "green")
-    return matches
+    return directory, repositories, profiles, defaults, dotfiles_repo.strip(), list(dict.fromkeys(apps))
 
 
 def repository_basearch():
@@ -550,7 +575,7 @@ def install_profiles(profiles, active_profiles, console, summary):
         raise ValueError(f"Zypper could not check reboot status (exit {reboot.returncode})")
 
 
-def run_scripts(directory, active_profiles, console, summary):
+def run_scripts(directory, active_profiles, console, summary, hardware_json=None, hardware_results=None):
     scripts = sorted(entry for entry in directory.iterdir() if entry.suffix == ".sh" and entry.is_file())
     if not scripts:
         console.print("No shell scripts to run.")
@@ -558,6 +583,10 @@ def run_scripts(directory, active_profiles, console, summary):
         return
 
     environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
+    if hardware_json is not None:
+        environment["INSTALLER_HARDWARE_JSON"] = str(hardware_json)
+    if hardware_results is not None:
+        environment["INSTALLER_HARDWARE_RESULTS"] = str(hardware_results)
     completed = []
     for index, script in enumerate(scripts, start=1):
         message(console, f"MODULE {index}/{len(scripts)}", f"{script.name} (output follows)")
@@ -645,19 +674,134 @@ def apply_user_dotfiles(active_profiles, dotfiles_repo):
 
 
 def describe_config(path):
-    """Return the schema version 1 document of a validated configuration.
+    """Return the schema version 2 document of a validated configuration.
 
     The caller's profile override is deliberately not read; its consumer owns it.
+    Hardware detection rules stay internal; consumers only need the automatic flag.
     """
-    _, _, profiles, defaults, _, _, _ = load_config(path, None)
+    _, _, profiles, defaults, _, _ = load_config(path, None)
     return {
-        "schema": 1,
+        "schema": 2,
         "default_profiles": list(defaults),
         "profiles": {
-            name: {"packages": list(profile["packages"]), "detection": profile.get("detection", "")}
+            name: {"packages": list(profile["packages"]), "automatic": profile_is_automatic(profile)}
             for name, profile in profiles.items()
         },
     }
+
+
+def snapper_post(pre_number, description):
+    """Close the installer-wide pre/post snapshot pair when one was opened.
+
+    Best effort: a snapshot failure never fails the installation itself.
+    """
+    if not pre_number:
+        return
+    try:
+        subprocess.run(["snapper", "create", "--type", "post", "--pre-number", str(pre_number),
+                        "--cleanup-algorithm", "number", "--description", description],
+                       capture_output=True, check=False)
+    except OSError:
+        pass
+
+
+def check_environment_safety():
+    """Refuse installation targets that are unsafe to mutate (backstop to install.sh)."""
+    try:
+        container = subprocess.run(["/usr/bin/systemd-detect-virt", "--container"],
+                                   capture_output=True, text=True)
+        value = container.stdout.strip()
+        if container.returncode == 0 and value and value != "none":
+            raise ValueError(f"refusing to install inside a container ({value})")
+        chroot = subprocess.run(["/usr/bin/systemd-detect-virt", "--chroot"],
+                                capture_output=True, text=True)
+        if chroot.returncode == 0:
+            raise ValueError("refusing to install inside a chroot")
+    except OSError:
+        pass  # systemd-detect-virt unavailable; live/read-only checks still apply
+    if Path("/run/live").exists() or Path("/run/initramfs/live").exists():
+        raise ValueError("refusing to install on a live system")
+    try:
+        mounts = Path("/proc/mounts").read_text()
+    except OSError:
+        mounts = ""
+    for line in mounts.splitlines():
+        parts = line.split()
+        if len(parts) >= 4 and parts[1] == "/":
+            if parts[2] in ("overlay", "squashfs", "iso9660"):
+                raise ValueError("refusing to install on a live system")
+            if "ro" in parts[3].split(","):
+                raise ValueError("refusing to install on a read-only root filesystem")
+            break
+
+
+def install_hardware_packages(profiles, automatic_active, console, summary):
+    """Best-effort hardware packages: combined transaction, per-profile fallback.
+
+    Returns (failed_profile_names, reboot_needed). Manual profile packages are
+    installed separately and remain mandatory.
+    """
+    packages_by_profile = {name: list(profiles[name]["packages"]) for name in automatic_active}
+    all_packages = list(dict.fromkeys(p for pkgs in packages_by_profile.values() for p in pkgs))
+    if not all_packages:
+        summary["Hardware packages"] = "None requested"
+        return [], False
+    missing = missing_packages(all_packages)
+    if not missing:
+        summary["Hardware packages"] = "Already installed"
+        return [], False
+    console.print(Text(f"Installing missing hardware packages: {', '.join(missing)}"))
+    handoff(console)
+    result = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *missing])
+    reboot = result.returncode == 102
+    if result.returncode in (0, 102) and not missing_packages(all_packages):
+        summary["Hardware packages"] = f"Installed: {', '.join(missing)}"
+        message(console, "OK", "Hardware packages installed.", "green")
+        return [], reboot
+    if result.returncode not in (0, 102, 4, 104):
+        summary["Hardware packages"] = f"Warning: transaction failed (exit {result.returncode}); hardware packages skipped"
+        message(console, "WARNING", summary["Hardware packages"], "yellow")
+        return list(automatic_active), reboot
+    message(console, "INFO", "Combined hardware transaction could not resolve; retrying profiles individually.")
+    failed = []
+    for name in automatic_active:
+        pkgs = missing_packages(packages_by_profile[name])
+        if not pkgs:
+            continue
+        retry = subprocess.run([ZYPPER, "install", "--name", "--no-force-resolution", "--", *pkgs])
+        reboot = reboot or retry.returncode == 102
+        if retry.returncode not in (0, 102) or missing_packages(packages_by_profile[name]):
+            failed.append(name)
+            message(console, "WARNING", f"Hardware profile {name!r} packages unavailable; its configuration will be skipped.", "yellow")
+    still_missing = missing_packages(all_packages)
+    installed = [p for p in missing if p not in still_missing]
+    summary["Hardware packages"] = f"Installed: {', '.join(installed)}" if installed else "None installed"
+    if failed:
+        summary["Hardware packages"] += f"\nSkipped profiles: {', '.join(failed)}"
+    return failed, reboot
+
+
+def aggregate_hardware_results(results_path, console, summary):
+    """Read hardware script results; return (has_problems, has_pending)."""
+    results = []
+    if results_path is not None:
+        try:
+            for line in results_path.read_text().splitlines():
+                if line.strip():
+                    results.append(json.loads(line))
+        except (OSError, ValueError):
+            message(console, "WARNING", "Could not read hardware configuration results.", "yellow")
+    if not results:
+        summary["Hardware configuration"] = "No hardware configuration reported"
+        return False, False
+    summary["Hardware configuration"] = "\n".join(
+        f"{r.get('profile', '?')}: {r.get('status', '?')} - {r.get('detail', '')}" for r in results
+    )
+    problems = [r for r in results if r.get("status") in ("warning", "failed")]
+    pending = [r for r in results if r.get("status") in ("reboot", "login")]
+    for r in problems:
+        message(console, "WARNING", f"{r.get('profile')}: {r.get('detail')}", "yellow")
+    return bool(problems), bool(pending)
 
 
 def main():
@@ -676,14 +820,15 @@ def main():
         print(json.dumps(document, indent=2, sort_keys=True))
         return 0
 
+    snapper_pre = os.environ.get("NLZOS_SNAPPER_PRE", "")
     load_rich()
     plain = bool(os.environ.get("NO_COLOR")) or os.environ.get("TERM") == "dumb"
     console = Console(no_color=plain, color_system=None if plain else "auto")
     errors = Console(stderr=True, no_color=plain, color_system=None if plain else "auto")
     summary = dict.fromkeys((
         "System", "Repository refresh", "Distribution upgrade", "Base packages", "Reboot",
-        "Repositories", "Hardware", "Active profiles", "Profile packages",
-        "Scripts", "User applications", "User dotfiles",
+        "Repositories", "Hardware", "Active profiles", "Profile packages", "Hardware packages",
+        "Scripts", "Hardware configuration", "User applications", "User dotfiles",
     ), "Not reached")
 
     stage_number = 0
@@ -694,6 +839,7 @@ def main():
         console.rule(Text(f"SETUP {stage_number:02d} | {stage}", style="bold cyan"), style="magenta", characters="-")
 
     def stopped(stage, error, code=1):
+        snapper_post(snapper_pre, f"nlzOS: stopped at {stage}")
         show_error(errors, stage, error)
         show_summary(console, summary, f"Run stopped: {stage}", "bold red")
         return code
@@ -707,6 +853,7 @@ def main():
     heading("System detection")
     try:
         variant, installed = detect_system(console, summary)
+        check_environment_safety()
     except subprocess.CalledProcessError as error:
         return stopped("System detection", f"Zypper exited with status {error.returncode}. Review its output.")
     except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
@@ -716,7 +863,7 @@ def main():
     try:
         path = (args.config or DEFAULT_CONFIG).resolve()
         overrides = caller_overlay()
-        script_directory, repositories, profiles, defaults, usb_ids, dotfiles_repo, apps = load_config(
+        script_directory, repositories, profiles, defaults, dotfiles_repo, apps = load_config(
             path, overrides)
         check_repository_aliases(repositories, variant, installed)
     except (OSError, ValueError, RuntimeError, KeyError) as error:
@@ -764,45 +911,79 @@ def main():
     except (OSError, ValueError, ElementTree.ParseError, KeyError) as error:
         return stopped("Repository management", error)
 
-    heading("Hardware and profiles")
+    heading("Hardware detection")
     summary["Hardware"] = "Detection incomplete"
+    hardware_dir = None
+    hardware_json = hardware_results = None
+    hardware_warning = hardware_pending = False
     try:
-        animate = console.is_terminal and not plain and console.encoding.lower().replace("-", "") == "utf8" and os.environ.get("TERM") != "linux"
-        with console.status("Checking hardware...", spinner="line", spinner_style="magenta") if animate else nullcontext():
-            hardware = detect_hardware(usb_ids, console, summary)
-    except (OSError, ValueError) as error:
-        return stopped("Hardware detection", error)
-    automatic = [name for name, profile in profiles.items() if profile.get("detection") in hardware]
-    active_profiles = list(dict.fromkeys([*defaults, *automatic]))
-    summary["Active profiles"] = ", ".join(active_profiles) or "None"
-    message(console, "PROFILES", summary["Active profiles"])
-    bundled_script_directory = DEFAULT_CONFIG.parent / "scripts"
-    desktop_script = bundled_script_directory / "03_desktop.sh"
-    if "desktop" in active_profiles and script_directory == bundled_script_directory:
-        heading("Desktop preflight")
-        environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
         try:
-            subprocess.run(["/bin/bash", "--", str(desktop_script), "--check"], env=environment, check=True)
-        except (OSError, subprocess.CalledProcessError) as error:
-            return stopped("Desktop preflight", error)
-        message(console, "OK", "Desktop preflight passed; nothing to do.", "green")
+            animate = console.is_terminal and not plain and console.encoding.lower().replace("-", "") == "utf8" and os.environ.get("TERM") != "linux"
+            with console.status("Checking hardware...", spinner="line", spinner_style="magenta") if animate else nullcontext():
+                document = run_detector()
+        except (OSError, ValueError) as error:
+            return stopped("Hardware detection", error)
+        capabilities = document["capabilities"]
+        hardware_dir = tempfile.mkdtemp(prefix="nlzos-", dir="/run")
+        os.chmod(hardware_dir, 0o700)
+        hardware_json = Path(hardware_dir) / "hardware.json"
+        hardware_results = Path(hardware_dir) / "results.jsonl"
+        hardware_json.write_text(json.dumps(document))
+        os.chmod(hardware_json, 0o600)
+        hardware_results.touch()
+        os.chmod(hardware_results, 0o600)
+        summary["Hardware"] = "Detected"
+        message(console, "OK", "Hardware inventory captured.", "green")
 
-    heading("Profile packages")
-    summary["Profile packages"] = "No installs confirmed"
-    try:
-        install_profiles(profiles, active_profiles, console, summary)
-    except subprocess.CalledProcessError as error:
-        detail = (error.stderr or "").strip() or "Review the transaction output."
-        return stopped("Package management", f"Zypper exited with status {error.returncode}. {detail}")
-    except (OSError, ValueError) as error:
-        return stopped("Package management", error)
+        active_profiles = evaluate_profiles(profiles, defaults, capabilities)
+        automatic_active = [name for name in active_profiles if profile_is_automatic(profiles[name])]
+        summary["Active profiles"] = ", ".join(active_profiles) or "None"
+        message(console, "PROFILES", summary["Active profiles"])
 
-    heading("Shell scripts")
-    summary["Scripts"] = "None completed"
-    try:
-        run_scripts(script_directory, active_profiles, console, summary)
-    except (OSError, ValueError) as error:
-        return stopped("Script execution", error)
+        bundled_script_directory = DEFAULT_CONFIG.parent / "scripts"
+        desktop_script = bundled_script_directory / "03_desktop.sh"
+        if "desktop" in active_profiles and script_directory == bundled_script_directory:
+            heading("Desktop preflight")
+            environment = {**os.environ, "INSTALLER_ACTIVE_PROFILES": " ".join(active_profiles)}
+            try:
+                subprocess.run(["/bin/bash", "--", str(desktop_script), "--check"], env=environment, check=True)
+            except (OSError, subprocess.CalledProcessError) as error:
+                return stopped("Desktop preflight", error)
+            message(console, "OK", "Desktop preflight passed; nothing to do.", "green")
+
+        heading("Profile packages")
+        summary["Profile packages"] = "No installs confirmed"
+        try:
+            install_profiles(profiles, defaults, console, summary)
+        except subprocess.CalledProcessError as error:
+            detail = (error.stderr or "").strip() or "Review the transaction output."
+            return stopped("Package management", f"Zypper exited with status {error.returncode}. {detail}")
+        except (OSError, ValueError) as error:
+            return stopped("Package management", error)
+
+        heading("Hardware packages")
+        summary["Hardware packages"] = "No installs confirmed"
+        try:
+            _, hardware_reboot = install_hardware_packages(profiles, automatic_active, console, summary)
+        except (OSError, ValueError) as error:
+            return stopped("Hardware packages", error)
+        if hardware_reboot:
+            summary["Reboot"] = "Recommended; reboot manually when ready"
+            message(console, "WARNING", summary["Reboot"], "yellow")
+
+        heading("Shell scripts")
+        summary["Scripts"] = "None completed"
+        try:
+            run_scripts(script_directory, active_profiles, console, summary, hardware_json, hardware_results)
+        except (OSError, ValueError) as error:
+            return stopped("Script execution", error)
+
+        hardware_warning, hardware_pending = aggregate_hardware_results(hardware_results, console, summary)
+        if hardware_pending:
+            summary["Reboot"] = "Recommended; reboot manually when ready"
+    finally:
+        if hardware_dir is not None:
+            shutil.rmtree(hardware_dir, ignore_errors=True)
 
     heading("User applications")
     flatpak_warning = install_user_apps(active_profiles, apps, console, summary)
@@ -821,7 +1002,9 @@ def main():
         summary["User dotfiles"] = "Failed"
         return stopped("User dotfiles", error)
 
-    show_summary(console, summary, "Installation complete with warnings" if flatpak_warning else "Installation complete", "bold yellow" if flatpak_warning else "bold magenta")
+    warn = flatpak_warning or hardware_warning
+    snapper_post(snapper_pre, "nlzOS: installation complete")
+    show_summary(console, summary, "Installation complete with warnings" if warn else "Installation complete", "bold yellow" if warn else "bold magenta")
     return 0
 
 
